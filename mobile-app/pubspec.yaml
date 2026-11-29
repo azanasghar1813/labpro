@@ -1,0 +1,22 @@
+name: tayyahlab_pro
+description: "TayyahLab Pro — mobile LIMS app for Tayyah Medical Store. Same backend API as the web app (login, dashboard, search, booking, results)."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  flutter_secure_storage: ^9.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

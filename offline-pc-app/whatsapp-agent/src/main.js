@@ -1,0 +1,149 @@
+// TayyahLab Pro WhatsApp Agent — Electron main process.
+// Starts the local 127.0.0.1:3001 server, shows a small status window
+// and a tray icon, registers the mywhatsapp:// deep link (only /send),
+// and provides Chromium printToPDF for POST /render.
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const config = require('./config');
+const { createServer } = require('./server');
+const { createProvider } = require('./providers');
+const { checkForUpdate } = require('../../shared/update-check');
+
+const dataDir = app.getPath('userData');
+const updatesDir = path.join(dataDir, 'updates');
+
+let mainWindow = null;
+let tray = null;
+let renderWindow = null;
+let server = null;
+let provider = null;
+let lastEvent = null;
+
+// Hidden Chromium window used ONLY for POST /render (HTML -> PDF).
+function getRenderWindow() {
+  if (renderWindow && !renderWindow.isDestroyed()) return renderWindow;
+  renderWindow = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+  return renderWindow;
+}
+
+async function renderPdf(html, pageSize) {
+  const win = getRenderWindow();
+  await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  return win.webContents.printToPDF({ pageSize, printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 460,
+    height: 560,
+    title: 'TayyahLab Pro WhatsApp Agent',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.on('close', (e) => {
+    // Closing the window hides the agent to the tray; the server keeps
+    // running so the web app stays connected (like the original).
+    if (!app.quitting) { e.preventDefault(); mainWindow.hide(); }
+  });
+}
+
+function createTray() {
+  tray = new Tray(path.join(__dirname, 'renderer', 'tray.png'));
+  const menu = Menu.buildFromTemplate([
+    { label: 'Show WhatsApp Agent', click: () => { mainWindow.show(); } },
+    { label: 'Check for update', click: () => { void doUpdateCheck(true); } },
+    { type: 'separator' },
+    { label: 'Quit', click: () => { app.quitting = true; app.quit(); } },
+  ]);
+  tray.setToolTip('TayyahLab Pro WhatsApp Agent — Running in background');
+  tray.setContextMenu(menu);
+  tray.on('click', () => mainWindow.show());
+}
+
+function pushState() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('agent-state', { ...server.agentState(), lastEvent });
+  }
+}
+
+async function doUpdateCheck(fromUi) {
+  const result = await checkForUpdate({ manifestUrl: config.updateUrl, currentVersion: config.version, updatesDir });
+  lastEvent = { type: 'update', message: result.message, at: new Date().toISOString() };
+  pushState();
+  if (fromUi) dialog.showMessageBox(mainWindow, { message: result.message, title: 'Update check' });
+  return result;
+}
+
+// Deep link: mywhatsapp:///send?phone=…&message=…&mediaPath=… (only /send).
+async function handleDeepLink(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname !== '' && u.pathname !== '/send' && u.hostname !== 'send') return;
+    if (u.pathname !== '/send' && u.hostname !== 'send') return;
+    const phone = u.searchParams.get('phone');
+    const message = u.searchParams.get('message');
+    const mediaPath = u.searchParams.get('mediaPath');
+    if (!phone || (!message && !mediaPath)) return;
+    const out = await provider.send({ phone, message, mediaPath });
+    lastEvent = { type: 'sent', phone, messageId: out.messageId, at: new Date().toISOString() };
+    pushState();
+  } catch (err) {
+    lastEvent = { type: 'send-failed', message: err.message, at: new Date().toISOString() };
+    pushState();
+  }
+}
+
+app.whenReady().then(async () => {
+  // Single instance: a second launch forwards its deep link to this one.
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) { app.quit(); return; }
+  app.on('second-instance', (event, argv) => {
+    const link = argv.find((a) => a.startsWith('mywhatsapp://'));
+    if (link) void handleDeepLink(link);
+    if (mainWindow) mainWindow.show();
+  });
+  try { app.setAsDefaultProtocolClient('mywhatsapp'); } catch { /* protocol registration is best-effort on Linux */ }
+
+  provider = createProvider(config, dataDir);
+  server = createServer({
+    provider,
+    renderPdf,
+    dataDir,
+    onEvent: (ev) => { lastEvent = { ...ev, at: new Date().toISOString() }; pushState(); },
+  });
+  await server.start();
+  if (provider.start) {
+    // The optional whatsapp-web provider starts its QR login here; the
+    // default Business provider has no start step (no QR login for it).
+    provider.start(() => pushState()).catch((err) => {
+      lastEvent = { type: 'provider-error', message: err.message, at: new Date().toISOString() };
+    });
+  }
+  createWindow();
+  createTray();
+  // Auto-update check on launch (reports only; never installs silently).
+  void doUpdateCheck(false);
+  setInterval(() => pushState(), 5000);
+
+  ipcMain.handle('get-state', () => ({ ...server.agentState(), lastEvent }));
+  ipcMain.handle('send-test', async (event, { phone, message }) => {
+    try {
+      const out = await provider.send({ phone, message });
+      return { success: true, messageId: out.messageId };
+    } catch (err) { return { success: false, error: err.message }; }
+  });
+  ipcMain.handle('check-update', async () => doUpdateCheck(true));
+  ipcMain.handle('open-desktop-folder', async () => {
+    const dir = path.join(require('os').homedir(), 'Desktop');
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+    return true;
+  });
+
+  const link = process.argv.find((a) => a.startsWith('mywhatsapp://'));
+  if (link) void handleDeepLink(link);
+});
+
+app.on('window-all-closed', (e) => { e.preventDefault(); /* tray app: keep running */ });
+app.on('before-quit', async () => { if (server) await server.stop(); });

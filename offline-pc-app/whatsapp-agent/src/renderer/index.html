@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TayyahLab Pro WhatsApp Agent</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 18px; color: #1f2937; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #6b7280; font-size: 13px; margin: 0 0 16px; }
+  .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 14px; }
+  .row b { font-weight: 600; }
+  .ok { color: #15803d; } .warn { color: #b45309; } .bad { color: #b91c1c; }
+  button { padding: 8px 12px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; margin-right: 8px; }
+  button.primary { background: #15803d; color: #fff; border-color: #15803d; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; margin: 4px 0 8px; }
+  #qr { max-width: 220px; display: none; margin-top: 8px; }
+  #msg { font-size: 13px; color: #374151; min-height: 18px; }
+  .note { font-size: 12px; color: #6b7280; }
+</style>
+</head>
+<body>
+<h1>TayyahLab Pro WhatsApp Agent</h1>
+<p class="sub">Local server: http://127.0.0.1:3001 &nbsp;•&nbsp; <span id="version"></span></p>
+
+<div class="card">
+  <div class="row"><span>Connection</span><b id="status">…</b></div>
+  <div class="row"><span>Provider</span><b id="provider">…</b></div>
+  <div class="row"><span>Session</span><b id="session">…</b></div>
+  <div class="row"><span>Reason</span><b id="reason">—</b></div>
+</div>
+
+<div class="card" id="qrCard" style="display:none">
+  <b>Sign in with WhatsApp</b>
+  <p class="note">Scan this QR code with WhatsApp on your phone. (Unofficial WhatsApp Web provider only.)</p>
+  <img id="qr" alt="WhatsApp QR code">
+</div>
+
+<div class="card">
+  <b>Send test</b>
+  <p class="note">Sends a real message through the configured provider. Disabled until the provider is ready.</p>
+  <input id="phone" placeholder="Phone number (with country code, e.g. 923001234567)">
+  <input id="text" placeholder="Message" value="Hello from TayyahLab Pro — test message.">
+  <button class="primary" id="sendBtn">Send test</button>
+  <button id="updateBtn">Check for update</button>
+  <button id="folderBtn">Open PDF folder</button>
+  <p id="msg"></p>
+</div>
+
+<p class="note" id="lastEvent"></p>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let state = null;
+
+  async function refresh() {
+    state = await window.agent.getState();
+    $('version').textContent = 'v' + state.version;
+    const st = $('status');
+    st.textContent = state.connected ? 'Connected' : state.status === 'not-configured' ? 'Not configured' : state.status;
+    st.className = state.connected ? 'ok' : (state.status === 'not-configured' ? 'warn' : 'bad');
+    $('provider').textContent = state.providerLabel;
+    $('session').textContent = state.sessionState;
+    $('reason').textContent = state.reason || '—';
+    $('sendBtn').disabled = !state.connected;
+    const qrCard = $('qrCard');
+    if (state.qrAvailable) {
+      qrCard.style.display = 'block';
+      const qr = await fetch('http://127.0.0.1:3001/qr').then((r) => r.json()).catch(() => null);
+      if (qr && qr.qrDataUrl) { $('qr').src = qr.qrDataUrl; $('qr').style.display = 'block'; }
+    } else { qrCard.style.display = 'none'; }
+    if (state.lastEvent) $('lastEvent').textContent = 'Last event: ' + JSON.stringify(state.lastEvent);
+  }
+
+  $('sendBtn').addEventListener('click', async () => {
+    $('msg').textContent = 'Sending…';
+    const r = await window.agent.sendTest($('phone').value.trim(), $('text').value);
+    $('msg').textContent = r.success ? ('Sent. Message ID: ' + r.messageId) : ('Failed: ' + r.error);
+    refresh();
+  });
+  $('updateBtn').addEventListener('click', async () => {
+    const r = await window.agent.checkUpdate();
+    $('msg').textContent = r.message;
+  });
+  $('folderBtn').addEventListener('click', () => window.agent.openDesktopFolder());
+  window.agent.onState(() => refresh());
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>

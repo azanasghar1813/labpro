@@ -1,0 +1,1 @@
+{"dependencies":{"dotenv":"^16.4.5","mysql2":"^3.11.3"},"description":"TayyahLab Pro offline mode — sync engine (outbox pattern) and local-mode scripts. Original implementation.","name":"tayyahlab-offline","private":true,"scripts":{"sync":"node sync.js"},"version":"1.0.0"}

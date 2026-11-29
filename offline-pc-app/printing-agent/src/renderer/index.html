@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TayyahLab Pro Printing Agent</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 18px; color: #1f2937; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .sub { color: #6b7280; font-size: 13px; margin: 0 0 16px; }
+  .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 14px; }
+  .ok { color: #15803d; } .warn { color: #b45309; }
+  button { padding: 8px 12px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; margin-right: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid #f3f4f6; }
+  .note { font-size: 12px; color: #6b7280; }
+  a { color: #15803d; }
+</style>
+</head>
+<body>
+<h1>TayyahLab Pro Printing Agent</h1>
+<p class="sub">Status: Running • Ready to print &nbsp;•&nbsp; http://localhost:59160 &nbsp;•&nbsp; <span id="version"></span></p>
+
+<div class="card">
+  <div class="row"><span>Printers found</span><b id="printers">…</b></div>
+  <div class="row"><span>Default printer</span><b id="defaultPrinter">—</b></div>
+  <div class="row"><span>Jobs folder</span><b id="jobsDir">—</b></div>
+  <div class="row"><span>Update</span><b id="update">—</b></div>
+  <p><button id="updateBtn">Check update?</button> <button id="jobsBtn">Open jobs folder</button></p>
+  <p class="note" id="updateMsg"></p>
+</div>
+
+<div class="card">
+  <b>Recent print jobs</b>
+  <table><thead><tr><th>Job</th><th>Type</th><th>Format</th><th>Status</th></tr></thead>
+  <tbody id="jobs"><tr><td colspan="4">No jobs yet.</td></tr></tbody></table>
+</div>
+
+<p class="note" id="lastEvent"></p>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  async function refresh() {
+    const s = await window.agent.getState();
+    $('version').textContent = 'v' + s.version;
+    $('printers').textContent = (s.printers && s.printers.length) ? s.printers.map((p) => p.name).join(', ') : 'None — jobs save to file';
+    $('printers').className = (s.printers && s.printers.length) ? 'ok' : 'warn';
+    $('defaultPrinter').textContent = s.defaultPrinter || '—';
+    $('jobsDir').textContent = s.jobsDir || '—';
+    $('update').textContent = s.lastUpdate ? (s.lastUpdate.upToDate ? 'Up to date' : s.lastUpdate.message) : '—';
+    $('updateMsg').textContent = s.lastUpdate ? s.lastUpdate.message : '';
+    const jobs = await window.agent.getJobs().catch(() => ({ jobs: [] }));
+    const tb = $('jobs');
+    if (jobs.jobs && jobs.jobs.length) {
+      tb.innerHTML = jobs.jobs.slice(0, 10).map((j) =>
+        '<tr><td>' + j.id + '</td><td>' + j.type + '</td><td>' + j.format + '</td><td>' + j.status + '</td></tr>').join('');
+    }
+    if (s.lastEvent) $('lastEvent').textContent = 'Last event: ' + JSON.stringify(s.lastEvent);
+  }
+  $('updateBtn').addEventListener('click', async () => {
+    const r = await window.agent.checkUpdate();
+    $('updateMsg').textContent = r.message;
+    refresh();
+  });
+  $('jobsBtn').addEventListener('click', () => window.agent.openJobsFolder());
+  window.agent.onState(() => refresh());
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>
