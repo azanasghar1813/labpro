@@ -48,12 +48,26 @@ export default function Login() {
   return (
     <div className="login-page">
       <div className="login-card">
-        <h1>Sign in</h1>
-        <p className="muted">TayyahLab Pro</p>
+        <div className="login-header">
+          <div className="login-logo" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 3h6" />
+              <path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 19.5h9.6a2 2 0 0 0 1.7-3L14 9V3" />
+              <path d="M7.5 14.5h9" />
+            </svg>
+          </div>
+          <div>
+            <span className="login-brand-tag">TayyahLab Pro</span>
+            <h1>Sign in</h1>
+            <p className="login-subtitle">Tayyah Medical Store · LIMS Portal</p>
+          </div>
+        </div>
+
         <div className="login-tabs" role="tablist">
           {LOGIN_TYPES.map((t) => (
             <button
               key={t}
+              type="button"
               role="tab"
               aria-selected={type === t}
               className={type === t ? 'tab active' : 'tab'}
@@ -66,13 +80,14 @@ export default function Login() {
             </button>
           ))}
         </div>
-        <form onSubmit={onSubmit}>
+
+        <form onSubmit={onSubmit} className="login-form">
           <label>
             {isPatient ? 'Patient Number' : 'User ID'}
             <input
               value={userid}
               onChange={(e) => setUserid(e.target.value)}
-              placeholder={isPatient ? 'Patient Number' : 'User ID'}
+              placeholder={isPatient ? 'Enter patient number' : 'Enter user ID'}
               autoComplete="username"
               required
             />
@@ -83,17 +98,27 @@ export default function Login() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={isPatient ? 'Patient Password' : 'Password'}
+              placeholder={isPatient ? 'Enter patient password' : 'Enter password'}
               autoComplete="current-password"
               required
             />
           </label>
-          {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn-primary btn-block" type="submit" disabled={busy}>
+          {error && (
+            <div className="login-error" role="alert">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+              <span>{error}</span>
+            </div>
+          )}
+          <button className="btn-primary btn-block login-submit" type="submit" disabled={busy}>
             {busy ? 'Signing in…' : `Sign in as ${type}`}
           </button>
         </form>
-        <p className="muted small">
+
+        <p className="login-footnote">
           Reference, Panel and Support logins have no accounts in this system — signing in with
           one of those types will show a real error, never a fake success.
         </p>
