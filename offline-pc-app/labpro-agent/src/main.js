@@ -1,0 +1,75 @@
+// LabPro Unified Local Agent — Electron Main Process (Tray + Status Window).
+const { app, BrowserWindow, Tray, Menu, ipcMain } = require('electron');
+const path = require('path');
+const { startAgentServices } = require('./agent-server');
+
+let mainWindow = null;
+let tray = null;
+let renderWindow = null;
+let services = null;
+
+function getRenderWindow() {
+  if (renderWindow && !renderWindow.isDestroyed()) return renderWindow;
+  renderWindow = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+  return renderWindow;
+}
+
+async function renderPdf(html, pageSize) {
+  const win = getRenderWindow();
+  if (pageSize === 'thermal') {
+    const css = '<style>@page{size:80mm 200mm;margin:0}</style>';
+    const thermalHtml = html.includes('<head>') ? html.replace('<head>', `<head>${css}`) : `${css}${html}`;
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(thermalHtml)}`);
+    return win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+  }
+  await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  return win.webContents.printToPDF({ pageSize, printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 480,
+    height: 460,
+    title: 'LabPro Local Agent — Tayyaba Medical Store & Laboratory',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.on('close', (e) => {
+    if (!app.quitting) {
+      e.preventDefault();
+      mainWindow.hide();
+    }
+  });
+}
+
+function createTray() {
+  const iconPath = path.join(__dirname, '..', '..', 'printing-agent', 'src', 'renderer', 'tray.png');
+  tray = new Tray(iconPath);
+  tray.setToolTip('LabPro Local Agent — Running in background');
+  const menu = Menu.buildFromTemplate([
+    { label: 'Open LabPro Agent', click: () => { if (mainWindow) mainWindow.show(); } },
+    { label: 'Sync Now', click: () => { if (services) void services.performSync(); } },
+    { type: 'separator' },
+    { label: 'Quit', click: () => { app.quitting = true; app.quit(); } },
+  ]);
+  tray.setContextMenu(menu);
+  tray.on('double-click', () => { if (mainWindow) mainWindow.show(); });
+}
+
+ipcMain.handle('agent:status', () => (services ? services.syncState : {}));
+ipcMain.handle('agent:sync-now', async () => (services ? services.performSync() : {}));
+
+app.whenReady().then(async () => {
+  services = await startAgentServices({ renderPdf });
+  createWindow();
+  createTray();
+});
+
+app.on('before-quit', () => {
+  app.quitting = true;
+  if (services) services.stop();
+});

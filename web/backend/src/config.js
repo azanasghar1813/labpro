@@ -35,4 +35,8 @@ module.exports = {
   // Public origin of the web app (frontend) — used for the "Track Online"
   // QR link printed on slips and reports (Phase 2).
   publicAppUrl: process.env.PUBLIC_APP_URL || 'http://localhost:4173',
+  // Multi-PC offline identifiers (empty/0 on the cloud server; e.g. 'A'/'B'
+  // and 10000000/20000000 on offline lab PCs to prevent MRN/case_id collisions).
+  offlinePcCode: (process.env.OFFLINE_PC_CODE || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2),
+  offlineMrnOffset: parseInt(process.env.OFFLINE_MRN_OFFSET || '0', 10) || 0,
 };

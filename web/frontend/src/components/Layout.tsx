@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { api } from '../api';
+import { api, getConnectionMode, subscribeConnectionMode, type ConnectionMode } from '../api';
 
 // Sidebar — Phase 5: Dashboard, the Phase 1 clinical screens, Reports
 // and the Phase 3 admin/settings screens, plus the Phase 5 screens
@@ -61,7 +61,10 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<QuickResult[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [connMode, setConnMode] = useState<ConnectionMode>(getConnectionMode());
   const navigate = useNavigate();
+
+  useEffect(() => subscribeConnectionMode(setConnMode), []);
 
   const visibleMenu = MENU.filter((item) => hasPermission(item.permission));
 
@@ -153,6 +156,25 @@ export default function Layout({ children }: { children: ReactNode }) {
               </div>
             )}
           </form>
+          <span
+            className={
+              connMode === 'online'
+                ? 'conn-pill conn-online'
+                : connMode === 'offline-agent'
+                  ? 'conn-pill conn-offline-agent'
+                  : 'conn-pill conn-offline'
+            }
+            title={
+              connMode === 'online'
+                ? 'Connected to Cloud Server'
+                : connMode === 'offline-agent'
+                  ? 'Internet offline — running on Local LabPro Agent (auto-syncs when online)'
+                  : 'Internet offline — no Local Agent detected'
+            }
+          >
+            <span className="conn-dot" aria-hidden="true" />
+            {connMode === 'online' ? 'Online' : connMode === 'offline-agent' ? 'Offline (Agent)' : 'Offline'}
+          </span>
           <button className="btn-outline" onClick={logout}>Logout</button>
         </header>
         <main className="content">{children}</main>

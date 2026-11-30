@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, API_BASE } from '../api';
+import { api, getActiveApiBase, LOCAL_AGENT_API } from '../api';
 import WhatsAppInstallModal, { WHATSAPP_INSTALLER_URL } from '../components/WhatsAppInstallModal';
 
 interface Summary {
@@ -53,6 +53,10 @@ export default function Dashboard() {
   const [whatsappConfigured, setWhatsappConfigured] = useState(true);
   const [whatsappReason, setWhatsappReason] = useState<string | null>(null);
   const [printer, setPrinter] = useState<AgentState>('checking');
+  const [offlineAgent, setOfflineAgent] = useState<AgentState>('checking');
+  const [pendingSync, setPendingSync] = useState<number | null>(null);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
   const [showInstall, setShowInstall] = useState(false);
   // Phase 5: low-stock / expiry warnings from Inventory.
   const [stockWarnings, setStockWarnings] = useState<StockWarning[]>([]);
@@ -77,14 +81,39 @@ export default function Dashboard() {
       setWhatsappReason(r.reason || null);
     });
     probeAgent('http://localhost:59160/status').then((r) => setPrinter(r.state));
+    probeAgent(`${LOCAL_AGENT_API}/health`).then((r) => {
+      setOfflineAgent(r.state);
+      if (r.state === 'connected') {
+        fetch(`${LOCAL_AGENT_API}/agent/sync-status`)
+          .then((res) => (res.ok ? res.json() : null))
+          .then((d) => { if (d && typeof d.pendingOutbox === 'number') setPendingSync(d.pendingOutbox); })
+          .catch(() => {});
+      }
+    });
   }, []);
+
+  async function triggerAgentSync() {
+    setSyncingNow(true);
+    setSyncMsg('');
+    try {
+      const res = await fetch(`${LOCAL_AGENT_API}/agent/sync-now`, { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || 'Sync failed');
+      setPendingSync(0);
+      setSyncMsg('Synced with cloud.');
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : 'Sync failed');
+    } finally {
+      setSyncingNow(false);
+    }
+  }
 
   return (
     <div className="dashboard-page">
       <div className="lab-banner">
         <div className="lab-banner-main">
           {lab?.logoUrl ? (
-            <img src={lab.logoUrl.startsWith('http') ? lab.logoUrl : `${API_BASE}${lab.logoUrl}`} alt="Lab logo" className="lab-banner-logo" />
+            <img src={lab.logoUrl.startsWith('http') ? lab.logoUrl : `${getActiveApiBase()}${lab.logoUrl}`} alt="Lab logo" className="lab-banner-logo" />
           ) : (
             <div className="lab-banner-emblem" aria-hidden="true">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -194,10 +223,28 @@ export default function Dashboard() {
           <div className="card agent-card">
             <div className="agent-card-head">
               <h4>Offline Agent</h4>
-              <span className="status-pill pill-info">Local Mode</span>
+              {offlineAgent === 'checking' && <span className="status-pill pill-muted">Checking…</span>}
+              {offlineAgent === 'connected' && <span className="status-pill pill-ok">Connected</span>}
+              {offlineAgent === 'not-installed' && <span className="status-pill pill-muted">Not Installed</span>}
             </div>
-            <p className="muted small">Offline mode is available on the lab PC — see <code>offline-pc-app/offline/</code> (local database + app, syncs to the cloud when internet returns).</p>
-            <p className="muted small">Runs locally with no internet; the sync engine pushes lab work up and pulls reference data down.</p>
+            {offlineAgent === 'checking' && <p className="muted small">Checking local offline agent…</p>}
+            {offlineAgent === 'connected' && (
+              <>
+                <p className="ok small">
+                  Ready for offline failover{pendingSync !== null ? ` · Pending sync: ${pendingSync}` : ''}
+                </p>
+                <button className="btn-outline btn-sm" type="button" disabled={syncingNow} onClick={() => void triggerAgentSync()}>
+                  {syncingNow ? 'Syncing…' : 'Sync Now'}
+                </button>
+                {syncMsg && <p className="muted small">{syncMsg}</p>}
+              </>
+            )}
+            {offlineAgent === 'not-installed' && (
+              <>
+                <p className="muted small">Install <code>LabPro-Agent.exe</code> on the lab PC for offline work + auto two-way sync.</p>
+                <p className="muted small">Auto-switches seamlessly when internet goes down.</p>
+              </>
+            )}
           </div>
         </div>
       </section>

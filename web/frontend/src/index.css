@@ -570,6 +570,20 @@ input { display: block; width: 100%; margin-top: .3rem; padding: .55rem .7rem; b
 .quick-result { display: block; width: 100%; text-align: left; padding: .65rem .9rem; background: none; border: none; cursor: pointer; font-size: .92rem; }
 button.quick-result:hover { background: #f1f5f9; }
 .quick-close { width: 100%; padding: .45rem; background: #f8fafc; border: none; border-top: 1px solid #e2e8f0; cursor: pointer; font-weight: 600; color: #475569; }
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.conn-dot { width: 8px; height: 8px; border-radius: 999px; background: currentColor; }
+.conn-online { background: #dcfce7; color: #166534; }
+.conn-offline-agent { background: #fef3c7; color: #92400e; }
+.conn-offline { background: #fee2e2; color: #991b1b; }
 .content { padding: 1.5rem; }
 
 /* Dashboard */

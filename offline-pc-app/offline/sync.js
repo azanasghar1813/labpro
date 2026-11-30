@@ -141,12 +141,117 @@ async function applyReference(conn, ref) {
   return counts;
 }
 
+function mysqlDatetime(v) {
+  const d = v ? new Date(v) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
+
+// Two-way pull: upsert clinical rows from the cloud into the local DB
+// by natural key (server wins, never re-queues into sync_outbox).
+async function applyClinical(conn, clin) {
+  const counts = { patients: 0, cases: 0, caseTests: 0, caseResults: 0, casePayments: 0 };
+  if (!clin) return counts;
+
+  for (const p of clin.patients || []) {
+    const fields = {
+      mrn: p.mrn, patient_number: p.patient_number || p.mrn,
+      password_hash: p.password_hash || null, full_name: p.full_name,
+      phone: p.phone || null, whatsapp_no: p.whatsapp_no || null,
+      age: p.age ?? null, age_unit: p.age_unit || 'Y', gender: p.gender || null,
+      cnic: p.cnic || null, email: p.email || null, address: p.address || null,
+      passport: p.passport || null, flight: p.flight || null, ward: p.ward || 'OUTDOOR',
+    };
+    const [[existing]] = await conn.query('SELECT id FROM patients WHERE mrn = ?', [p.mrn]);
+    if (existing) await conn.query('UPDATE patients SET ? WHERE id = ?', [fields, existing.id]);
+    else await conn.query('INSERT INTO patients SET ?', fields);
+    counts.patients += 1;
+  }
+
+  for (const c of clin.cases || []) {
+    const [[pat]] = await conn.query('SELECT id FROM patients WHERE mrn = ?', [c.patient_mrn]);
+    if (!pat) continue;
+    const fields = {
+      case_id: c.case_id, patient_id: pat.id, lab_id: c.lab_id || 1,
+      collection_point_id: c.collection_point_id || null, panel_id: c.panel_id || null,
+      consultant_id: c.consultant_id || null, booked_by: null, due_at: mysqlDatetime(c.due_at),
+      status: c.status || 'PENDING', total: c.total ?? 0, discount_percent: c.discount_percent ?? 0,
+      discount_amount: c.discount_amount ?? 0, discount_reason: c.discount_reason || null,
+      net: c.net ?? 0, paid: c.paid ?? 0, due_paid: c.due_paid ?? 0, balance: c.balance ?? 0,
+      home_sample_collection: c.home_sample_collection ? 1 : 0,
+      home_sample_address: c.home_sample_address || null, remarks: c.remarks || null,
+      send_slip_on_whatsapp: c.send_slip_on_whatsapp ? 1 : 0,
+      print_lab_copy: c.print_lab_copy ? 1 : 0,
+      is_printed: c.is_printed ? 1 : 0, is_verified: c.is_verified ? 1 : 0,
+      ref_by: c.ref_by || null, signature_id: c.signature_id || null,
+    };
+    const [[existing]] = await conn.query('SELECT id FROM cases WHERE case_id = ?', [c.case_id]);
+    if (existing) {
+      const { case_id: _cid, ...updatable } = fields;
+      await conn.query('UPDATE cases SET ? WHERE id = ?', [updatable, existing.id]);
+    } else {
+      await conn.query('INSERT INTO cases SET ?', fields);
+    }
+    counts.cases += 1;
+  }
+
+  for (const ct of clin.caseTests || []) {
+    const [[cRow]] = await conn.query('SELECT id FROM cases WHERE case_id = ?', [ct.case_id_string]);
+    if (!cRow) continue;
+    const fields = {
+      case_id: cRow.id, test_id: ct.test_id, charges: ct.charges ?? 0, discount: ct.discount ?? 0,
+      net: ct.net ?? 0, is_urgent: ct.is_urgent ? 1 : 0, is_collected: ct.is_collected ? 1 : 0,
+      status: ct.status || 'PENDING', outsource_lab_id: ct.outsource_lab_id || null,
+      result_value: ct.result_value ?? null, flag: ct.flag || '', result_comments: ct.result_comments || null,
+    };
+    const [[existing]] = await conn.query('SELECT id FROM case_tests WHERE case_id = ? AND test_id = ?', [cRow.id, ct.test_id]);
+    if (existing) await conn.query('UPDATE case_tests SET ? WHERE id = ?', [fields, existing.id]);
+    else await conn.query('INSERT INTO case_tests SET ?', fields);
+    counts.caseTests += 1;
+  }
+
+  for (const cr of clin.caseResults || []) {
+    const [[ctRow]] = await conn.query(
+      'SELECT ct.id FROM case_tests ct JOIN cases c ON c.id = ct.case_id WHERE c.case_id = ? AND ct.test_id = ?',
+      [cr.case_id_string, cr.test_id],
+    );
+    if (!ctRow) continue;
+    const fields = {
+      case_test_id: ctRow.id, sub_test_id: cr.sub_test_id,
+      result_value: cr.result_value ?? null, flag: cr.flag || '',
+      comments: cr.comments || null, entered_by: null, verified_by: null,
+    };
+    const [[existing]] = await conn.query('SELECT id FROM case_results WHERE case_test_id = ? AND sub_test_id = ?', [ctRow.id, cr.sub_test_id]);
+    if (existing) await conn.query('UPDATE case_results SET ? WHERE id = ?', [fields, existing.id]);
+    else await conn.query('INSERT INTO case_results SET ?', fields);
+    counts.caseResults += 1;
+  }
+
+  for (const cp of clin.casePayments || []) {
+    const [[cRow]] = await conn.query('SELECT id FROM cases WHERE case_id = ?', [cp.case_id_string]);
+    if (!cRow) continue;
+    const createdAt = mysqlDatetime(cp.created_at) || mysqlDatetime(new Date());
+    const [[existing]] = await conn.query(
+      'SELECT id FROM case_payments WHERE case_id = ? AND payment_mode = ? AND amount = ? AND is_due_payment = ? AND created_at = ?',
+      [cRow.id, cp.payment_mode || 'Cash', cp.amount ?? 0, cp.is_due_payment ? 1 : 0, createdAt],
+    );
+    if (!existing) {
+      await conn.query(
+        'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by, created_at) VALUES (?,?,?,?,?,?)',
+        [cRow.id, cp.payment_mode || 'Cash', cp.amount ?? 0, cp.is_due_payment ? 1 : 0, null, createdAt],
+      );
+      counts.casePayments += 1;
+    }
+  }
+
+  return counts;
+}
+
 async function main() {
   console.log(`Offline sync: local DB ${LOCAL_DB.database} -> cloud ${CLOUD_API_URL}`);
   const conn = await mysql.createConnection(LOCAL_DB);
   try {
-    // The outbox tables come from migration 004_phase4 — fail loudly
-    // when the local DB was never migrated.
     const [tables] = await conn.query(
       `SELECT COUNT(*) AS n FROM information_schema.tables
        WHERE table_schema = ? AND table_name IN ('sync_outbox','sync_log')`, [LOCAL_DB.database]);
@@ -163,7 +268,6 @@ async function main() {
     for (const row of rows) {
       const full = await readRow(conn, row.entity, row.entity_id);
       if (!full) {
-        // Row deleted locally after the outbox entry: drop the entry.
         await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = ? WHERE id = ?', ['Source row no longer exists locally.', row.id]);
         continue;
       }
@@ -172,13 +276,6 @@ async function main() {
     let pushed = { applied: 0, conflicts: 0, errors: 0 };
     if (records.length > 0) {
       const out = await pushBatch(token, records);
-      // Phase 6 fix: match results to records POSITIONALLY. The old code
-      // keyed by `${entity}:${entity_id}` — but one batch can hold two
-      // outbox rows for the same record (e.g. an INSERT plus a later
-      // UPDATE after a local re-key), and the Map collapsed them: the
-      // UPDATE's result overwrote the INSERT's, so applied rows were
-      // reported (and marked) as conflicts. The server returns results in
-      // the same order as the records it was sent.
       for (let i = 0; i < records.length; i++) {
         const rec = records[i];
         const r = out.results[i];
@@ -200,20 +297,30 @@ async function main() {
       console.log(`Push: ${pushed.applied} applied, ${pushed.conflicts} conflict(s) (server wins), ${pushed.errors} error(s).`);
     }
 
-    // 5. Pull reference data down (server wins, read-only locally).
-    const pulled = await pullReference(token, null);
-    const counts = await applyReference(conn, pulled.reference || {});
-    console.log('Pull: reference data upserted locally:', JSON.stringify(counts));
+    // 5. Two-way pull: reference + clinical delta since last completed pull.
+    const [[lastPull]] = await conn.query(
+      "SELECT MAX(created_at) AS last FROM sync_log WHERE direction = 'pull' AND status = 'completed'",
+    );
+    const sinceIso = lastPull?.last ? new Date(lastPull.last).toISOString() : null;
+    const pulled = await pullReference(token, sinceIso);
+    const refCounts = await applyReference(conn, pulled.reference || {});
+    const clinCounts = await applyClinical(conn, pulled.clinical || {});
+    console.log('Pull: reference =', JSON.stringify(refCounts), 'clinical =', JSON.stringify(clinCounts));
     if (pulled.conflicts && pulled.conflicts.length > 0) {
       console.log(`Server reports ${pulled.conflicts.length} push conflict(s) to review (see cloud sync_log).`);
     }
     await conn.query(
-      "INSERT INTO sync_log (direction, entity, entity_id, status, message) VALUES ('pull', 'reference', 0, 'completed', ?)",
-      [`Pushed ${pushed.applied} applied / ${pushed.conflicts} conflicts / ${pushed.errors} errors; pulled reference data ${JSON.stringify(counts)}.`]);
+      "INSERT INTO sync_log (direction, entity, entity_id, status, message) VALUES ('pull', 'two-way', 0, 'completed', ?)",
+      [`Pushed ${pushed.applied} applied / ${pushed.conflicts} conflicts / ${pushed.errors} errors; pulled ref=${JSON.stringify(refCounts)} clinical=${JSON.stringify(clinCounts)}.`]);
     console.log('Sync complete.');
+    return { pushed, refCounts, clinCounts };
   } finally {
     await conn.end();
   }
 }
 
-main().catch((err) => { console.error(`Sync failed: ${err.message}`); process.exit(1); });
+if (require.main === module) {
+  main().catch((err) => { console.error(`Sync failed: ${err.message}`); process.exit(1); });
+}
+
+module.exports = { runSyncOnce: main, applyReference, applyClinical };

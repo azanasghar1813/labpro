@@ -344,14 +344,14 @@ router.post('/sync/push', requireAnyPermission(...SYNC_PERMS), async (req, res, 
   }
 });
 
-// GET /sync/pull?since=<ISO timestamp> — reference data that syncs DOWN
-// from the server (read-only locally while offline). Reference rows carry
-// no reliable per-row change clock for a delta, so the full reference
-// lists are returned with the server time; the engine upserts them
-// locally. `since` is accepted and echoed for forward compatibility.
+// GET /sync/pull?since=<ISO timestamp> — two-way pull: reference data +
+// clinical updates (patients, cases, case_tests, case_results, case_payments)
+// changed since `since` (or recent 30 days on initial pull) so offline PCs
+// stay up to date with cloud & mobile work.
 router.get('/sync/pull', requireAnyPermission(...SYNC_PERMS), async (req, res, next) => {
   try {
     const since = req.query.since ? ts(req.query.since) : null;
+    const sinceMysql = since ? mysqlDatetime(since) : null;
     const [tests] = await pool.query(
       `SELECT t.*, d.name AS department_name FROM tests t
        LEFT JOIN departments d ON d.id = t.department_id ORDER BY t.id`);
@@ -364,12 +364,61 @@ router.get('/sync/pull', requireAnyPermission(...SYNC_PERMS), async (req, res, n
     const [[lab]] = await pool.query('SELECT * FROM labs WHERE id = ?', [req.user.lab_id]);
     const [conflicts] = await pool.query(
       `SELECT * FROM sync_log WHERE direction = 'push' AND status = 'conflict-server-wins' ORDER BY created_at DESC LIMIT 50`);
+
+    // Clinical delta for two-way sync (ordered parent-first, natural keys attached).
+    const timeClause = sinceMysql ? '>= ?' : '>= DATE_SUB(NOW(), INTERVAL 30 DAY)';
+    const timeParam = sinceMysql ? [sinceMysql] : [];
+    const [patients] = await pool.query(
+      `SELECT * FROM patients WHERE updated_at ${timeClause} ORDER BY id LIMIT 1000`,
+      timeParam,
+    );
+    const [cases] = await pool.query(
+      `SELECT c.*, p.mrn AS patient_mrn
+       FROM cases c JOIN patients p ON p.id = c.patient_id
+       WHERE c.lab_id = ? AND c.updated_at ${timeClause}
+       ORDER BY c.id LIMIT 1000`,
+      [req.user.lab_id, ...timeParam],
+    );
+    const [caseTests] = await pool.query(
+      `SELECT ct.*, c.case_id AS case_id_string
+       FROM case_tests ct JOIN cases c ON c.id = ct.case_id
+       WHERE c.lab_id = ? AND ct.updated_at ${timeClause}
+       ORDER BY ct.id LIMIT 2000`,
+      [req.user.lab_id, ...timeParam],
+    );
+    const [caseResults] = await pool.query(
+      `SELECT cr.*, ct.test_id, c.case_id AS case_id_string
+       FROM case_results cr
+       JOIN case_tests ct ON ct.id = cr.case_test_id
+       JOIN cases c ON c.id = ct.case_id
+       WHERE c.lab_id = ? AND cr.updated_at ${timeClause}
+       ORDER BY cr.id LIMIT 3000`,
+      [req.user.lab_id, ...timeParam],
+    );
+    const [casePayments] = await pool.query(
+      `SELECT cp.*, c.case_id AS case_id_string
+       FROM case_payments cp JOIN cases c ON c.id = cp.case_id
+       WHERE c.lab_id = ? AND cp.created_at ${timeClause}
+       ORDER BY cp.id LIMIT 2000`,
+      [req.user.lab_id, ...timeParam],
+    );
+
     res.json({
       serverTime: new Date().toISOString(),
       since: since ? since.toISOString() : null,
       reference: { tests, subTests, panels, panelRates, collectionPoints, consultants, lab },
+      clinical: { patients, cases, caseTests, caseResults, casePayments },
       conflicts,
     });
+  } catch (err) { next(err); }
+});
+
+// GET /sync/status — pending outbox count + recent sync_log rows.
+router.get('/sync/status', requireAnyPermission(...SYNC_PERMS), async (req, res, next) => {
+  try {
+    const [[pending]] = await pool.query('SELECT COUNT(*) AS n FROM sync_outbox WHERE synced_at IS NULL');
+    const [logs] = await pool.query('SELECT * FROM sync_log ORDER BY created_at DESC, id DESC LIMIT 30');
+    res.json({ pendingOutbox: Number(pending?.n || 0), recentLogs: logs });
   } catch (err) { next(err); }
 });
 

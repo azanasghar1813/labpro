@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>LabPro Local Agent</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; padding: 1.25rem; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 0.85rem; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.2rem; }
+    .sub { color: #64748b; font-size: 0.85rem; margin: 0 0 1rem; }
+    .row { display: flex; justify-content: space-between; padding: 0.35rem 0; font-size: 0.9rem; }
+    .ok { color: #166534; font-weight: 700; }
+    .err { color: #b91c1c; font-size: 0.82rem; margin-top: 0.4rem; }
+    button { background: #1677ff; color: #fff; border: none; border-radius: 8px; padding: 0.55rem 1rem; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+  </style>
+</head>
+<body>
+  <h1>LabPro Local Agent</h1>
+  <p class="sub">Tayyaba Medical Store &amp; Laboratory · Background Tray Service</p>
+
+  <div class="card">
+    <div class="row"><span>Printing Agent (127.0.0.1:59160)</span><span class="ok">Running</span></div>
+    <div class="row"><span>Offline API (127.0.0.1:4001)</span><span class="ok">Active</span></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span>Pending Outbox Records</span><strong id="pending">0</strong></div>
+    <div class="row"><span>Last Two-Way Sync</span><span id="lastSync">Never</span></div>
+    <div id="err" class="err"></div>
+    <div style="margin-top: 0.75rem;">
+      <button id="syncBtn" type="button">Sync Now</button>
+    </div>
+  </div>
+
+  <script>
+    async function refresh() {
+      const s = await window.labproAgent.getStatus();
+      document.getElementById('pending').textContent = s.pendingOutbox ?? 0;
+      document.getElementById('lastSync').textContent = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleTimeString() : 'Waiting…';
+      document.getElementById('err').textContent = s.lastError || '';
+    }
+    document.getElementById('syncBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('syncBtn');
+      btn.disabled = true;
+      btn.textContent = 'Syncing…';
+      await window.labproAgent.syncNow();
+      await refresh();
+      btn.disabled = false;
+      btn.textContent = 'Sync Now';
+    });
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>

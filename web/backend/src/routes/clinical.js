@@ -12,6 +12,7 @@
 // POS ID is the patient's MRN, as in the demo.
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const config = require('../config');
 const { pool } = require('../db');
 const { writeOutbox, writeCaseOutbox, writeCaseTestsOutboxForCase } = require('../outbox');
 const { applyFormulas } = require('./admin');
@@ -432,8 +433,21 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
       await conn.query('UPDATE patients SET ? WHERE id = ?', [patientFields, patientId]);
       await writeOutbox(conn, 'patients', patientId, 'UPDATE', { mrn, full_name: patientFields.full_name, phone: patientFields.phone });
     } else {
-      const [[maxMrn]] = await conn.query('SELECT MAX(CAST(mrn AS UNSIGNED)) AS m FROM patients');
-      const nextMrn = String((Number(maxMrn?.m) || 4055933) + 1);
+      let nextMrn;
+      if (config.offlineMrnOffset > 0) {
+        const minRange = config.offlineMrnOffset;
+        const maxRange = config.offlineMrnOffset + 999999;
+        const [[maxMrn]] = await conn.query(
+          'SELECT MAX(CAST(mrn AS UNSIGNED)) AS m FROM patients WHERE CAST(mrn AS UNSIGNED) BETWEEN ? AND ?',
+          [minRange, maxRange],
+        );
+        nextMrn = String((Number(maxMrn?.m) || minRange) + 1);
+      } else {
+        const [[maxMrn]] = await conn.query(
+          'SELECT MAX(CAST(mrn AS UNSIGNED)) AS m FROM patients WHERE CAST(mrn AS UNSIGNED) < 10000000',
+        );
+        nextMrn = String((Number(maxMrn?.m) || 4055933) + 1);
+      }
       patientPassword = String(Math.floor(100000 + Math.random() * 900000)); // online-report password, printed on the slip (Phase 2)
       const hash = await bcrypt.hash(patientPassword, 10);
       const [ins] = await conn.query(
@@ -448,10 +462,14 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
       await writeOutbox(conn, 'patients', patientId, 'INSERT', { mrn, full_name: patientFields.full_name, phone: patientFields.phone });
     }
 
-    // Case ID: YYYYMMDD + two-digit daily sequence.
+    // Case ID: YYYYMMDD + optional PC code (e.g. A/B when offline) + two-digit daily sequence.
     const today = new Date();
-    const prefix = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
-    const [[maxCase]] = await conn.query('SELECT MAX(case_id) AS m FROM cases WHERE case_id LIKE ?', [`${prefix}%`]);
+    const datePrefix = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
+    const prefix = `${datePrefix}${config.offlinePcCode}`;
+    const caseFilterSql = config.offlinePcCode
+      ? 'SELECT MAX(case_id) AS m FROM cases WHERE case_id LIKE ?'
+      : "SELECT MAX(case_id) AS m FROM cases WHERE case_id LIKE ? AND case_id REGEXP '^[0-9]+$'";
+    const [[maxCase]] = await conn.query(caseFilterSql, [`${prefix}%`]);
     const seq = maxCase?.m ? Number(String(maxCase.m).slice(prefix.length)) + 1 : 1;
     const caseId = `${prefix}${String(seq).padStart(2, '0')}`;
 

@@ -2,22 +2,120 @@
 // (key `auth_token`, as in the original), and the original's error contract:
 //   401 on a non-auth call  -> log the user out (all tabs, via storage event)
 //   403                    -> navigate to /forbidden
-// At startup the app first calls GET /api/v3/Auth/env-url (as the original
-// does) and then uses the returned apiUrl for data calls.
+// Supports automatic Cloud <-> Local Offline Agent (http://127.0.0.1:4001)
+// failover when internet is unavailable, and automatic recovery when online.
 export const TOKEN_KEY = 'auth_token';
 
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:4000';
+export const LOCAL_AGENT_API = 'http://127.0.0.1:4001';
 
+export type ConnectionMode = 'online' | 'offline-agent' | 'offline-no-agent';
+
+let activeBase = API_BASE;
 let apiUrl = `${API_BASE}/api/v2/`;
 let envLoaded = false;
+let connectionMode: ConnectionMode = 'online';
+let recoveryTimer: number | null = null;
+const listeners = new Set<(mode: ConnectionMode) => void>();
+
+function setConnectionMode(mode: ConnectionMode): void {
+  if (connectionMode === mode) return;
+  connectionMode = mode;
+  for (const fn of listeners) fn(mode);
+  if (mode !== 'online' && recoveryTimer === null && typeof window !== 'undefined') {
+    recoveryTimer = window.setInterval(() => {
+      void checkCloudRecovery();
+    }, 15_000);
+  } else if (mode === 'online' && recoveryTimer !== null && typeof window !== 'undefined') {
+    window.clearInterval(recoveryTimer);
+    recoveryTimer = null;
+  }
+}
+
+export function getConnectionMode(): ConnectionMode {
+  return connectionMode;
+}
+
+export function getActiveApiBase(): string {
+  return activeBase;
+}
+
+export function subscribeConnectionMode(fn: (mode: ConnectionMode) => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+async function probeHealth(baseUrl: string, timeoutMs = 1500): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}/health`, { signal: controller.signal, cache: 'no-store' });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function checkCloudRecovery(): Promise<boolean> {
+  const ok = await probeHealth(API_BASE, 2500);
+  if (ok) {
+    activeBase = API_BASE;
+    apiUrl = `${API_BASE}/api/v2/`;
+    envLoaded = false;
+    setConnectionMode('online');
+    return true;
+  }
+  return false;
+}
+
+async function trySwitchToLocalAgent(): Promise<boolean> {
+  if (await probeHealth(LOCAL_AGENT_API, 1500)) {
+    activeBase = LOCAL_AGENT_API;
+    apiUrl = `${LOCAL_AGENT_API}/api/v2/`;
+    envLoaded = true;
+    setConnectionMode('offline-agent');
+    return true;
+  }
+  setConnectionMode('offline-no-agent');
+  return false;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => { void checkCloudRecovery(); });
+  window.addEventListener('offline', () => { void trySwitchToLocalAgent(); });
+}
 
 export async function loadEnv(): Promise<void> {
   if (envLoaded) return;
-  const res = await fetch(`${API_BASE}/api/v3/Auth/env-url`);
-  if (!res.ok) throw new Error('Could not reach the API server. Is the backend running?');
-  const env = await res.json();
-  if (typeof env.apiUrl === 'string' && env.apiUrl) apiUrl = env.apiUrl.endsWith('/') ? env.apiUrl : `${env.apiUrl}/`;
-  envLoaded = true;
+  try {
+    const res = await fetch(`${activeBase}/api/v3/Auth/env-url`);
+    if (!res.ok) throw new Error('Could not reach the API server. Is the backend running?');
+    const env = await res.json();
+    if (typeof env.apiUrl === 'string' && env.apiUrl) {
+      apiUrl = env.apiUrl.endsWith('/') ? env.apiUrl : `${env.apiUrl}/`;
+    }
+    envLoaded = true;
+    if (activeBase === API_BASE) setConnectionMode('online');
+  } catch (err) {
+    if (activeBase === API_BASE && await trySwitchToLocalAgent()) return;
+    throw err;
+  }
+}
+
+async function fetchWithFailover(path: string, init?: RequestInit): Promise<Response> {
+  await loadEnv();
+  const buildUrl = (base: string, v2Base: string) =>
+    path.startsWith('http') ? path : `${v2Base}${path.replace(/^\//, '')}`;
+  try {
+    return await fetch(buildUrl(activeBase, apiUrl), init);
+  } catch (err) {
+    if (activeBase === API_BASE && await trySwitchToLocalAgent()) {
+      return fetch(buildUrl(LOCAL_AGENT_API, `${LOCAL_AGENT_API}/api/v2/`), init);
+    }
+    throw err;
+  }
 }
 
 export function getToken(): string | null {
@@ -39,12 +137,10 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  await loadEnv();
-  const url = path.startsWith('http') ? path : `${apiUrl}${path.replace(/^\//, '')}`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(init.headers as Record<string, string>) };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetchWithFailover(path, { ...init, headers });
   if (res.status === 401) {
     logoutEverywhere();
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
@@ -62,12 +158,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 // On error the server returns JSON, so read the message from it instead
 // of handing the user a corrupt file.
 export async function downloadFile(path: string, filename: string): Promise<void> {
-  await loadEnv();
-  const url = path.startsWith('http') ? path : `${apiUrl}${path.replace(/^\//, '')}`;
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(url, { headers });
+  const res = await fetchWithFailover(path, { headers });
   if (res.status === 401) {
     logoutEverywhere();
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
@@ -93,12 +187,10 @@ export async function downloadFile(path: string, filename: string): Promise<void
 
 // Same as downloadFile, but with a JSON POST body (the Summary export).
 export async function downloadPost(path: string, body: unknown, filename: string): Promise<void> {
-  await loadEnv();
-  const url = path.startsWith('http') ? path : `${apiUrl}${path.replace(/^\//, '')}`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const res = await fetchWithFailover(path, { method: 'POST', headers, body: JSON.stringify(body) });
   if (res.status === 401) {
     logoutEverywhere();
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
@@ -130,12 +222,10 @@ export const api = {
 // Multipart upload (signature images, lab logo): FormData, no JSON
 // Content-Type — the browser sets the boundary itself.
 export async function uploadFile<T>(path: string, form: FormData): Promise<T> {
-  await loadEnv();
-  const url = path.startsWith('http') ? path : `${apiUrl}${path.replace(/^\//, '')}`;
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(url, { method: 'POST', headers, body: form });
+  const res = await fetchWithFailover(path, { method: 'POST', headers, body: form });
   if (res.status === 401) {
     logoutEverywhere();
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
@@ -150,7 +240,7 @@ export async function uploadFile<T>(path: string, form: FormData): Promise<T> {
 }
 
 // Auth calls go to /api/v3/Auth/* (not the /api/v2 base), so they bypass
-// the versioned data base URL above.
+// the versioned data base URL above, with automatic Local Agent fallback.
 export async function loginRequest(body: {
   userid: string;
   password: string;
@@ -158,11 +248,23 @@ export async function loginRequest(body: {
   machineName: string;
   loginType: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await fetch(`${API_BASE}/api/v3/Auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  const doPost = (base: string) =>
+    fetch(`${base}/api/v3/Auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  let res: Response;
+  try {
+    res = await doPost(activeBase);
+  } catch (err) {
+    if (activeBase === API_BASE && await trySwitchToLocalAgent()) {
+      res = await doPost(LOCAL_AGENT_API);
+    } else {
+      throw err;
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (data as { message?: string }).message || 'Sign in failed.');
   return data as { token: string; user: AuthUser };

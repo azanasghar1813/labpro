@@ -1,0 +1,41 @@
+{
+  "name": "labpro-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LabPro Unified Local Agent — Printing Agent (:59160) + Offline API (:4001) + Auto Two-Way Sync Worker for Tayyaba Medical Store and Laboratory.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "headless": "node src/agent-server.js",
+    "build:exe": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "helmet": "^7.1.0",
+    "mysql2": "^3.11.3"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "me.azanasghar.labpro.agent",
+    "productName": "LabPro Agent",
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ]
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

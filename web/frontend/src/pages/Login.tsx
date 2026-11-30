@@ -89,7 +89,7 @@ export default function Login() {
       <div className="login-wrapper">
         <div className="login-split-card">
           <aside className="login-hero">
-            <img src="/login-lab.jpg" alt="" className="login-hero-bg" aria-hidden="true" />
+            <img src="/login-lab.webp" alt="" className="login-hero-bg" aria-hidden="true" />
             <div className="login-hero-overlay" />
             <div className="login-hero-content">
               <div className="login-hero-top">
