@@ -24,7 +24,8 @@
     "appId": "me.azanasghar.labpro.agent",
     "productName": "LabPro Agent",
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "artifactName": "LabPro-Agent-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,

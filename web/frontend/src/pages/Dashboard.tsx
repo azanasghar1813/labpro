@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, getActiveApiBase, LOCAL_AGENT_API } from '../api';
-import WhatsAppInstallModal, { WHATSAPP_INSTALLER_URL } from '../components/WhatsAppInstallModal';
+import WhatsAppInstallModal from '../components/WhatsAppInstallModal';
 
 interface Summary {
   totalPatientsServed: number;
@@ -43,6 +43,12 @@ export const PRINTING_AGENT_URL =
 
 interface LabInfo { name: string; slogan?: string | null; logoUrl?: string | null; phone?: string | null; email?: string | null; address?: string | null }
 interface StockWarning { id: number; name: string; balance: number; expireDate: string | null; warnings: string[] }
+interface DownloadItem { name: string; version: string; url: string | null; qrDataUrl?: string | null }
+interface DownloadsManifest {
+  offlineAgent: DownloadItem;
+  whatsappAgent: DownloadItem;
+  mobileApp: DownloadItem;
+}
 
 export default function Dashboard() {
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -58,6 +64,9 @@ export default function Dashboard() {
   const [syncingNow, setSyncingNow] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
   const [showInstall, setShowInstall] = useState(false);
+  const [checkingTarget, setCheckingTarget] = useState<'offlineAgent' | 'whatsappAgent' | 'mobileApp' | null>(null);
+  const [downloadNotice, setDownloadNotice] = useState<{ target: string; text: string } | null>(null);
+  const [mobileModal, setMobileModal] = useState<DownloadItem | null>(null);
   // Phase 5: low-stock / expiry warnings from Inventory.
   const [stockWarnings, setStockWarnings] = useState<StockWarning[]>([]);
 
@@ -105,6 +114,42 @@ export default function Dashboard() {
       setSyncMsg(err instanceof Error ? err.message : 'Sync failed');
     } finally {
       setSyncingNow(false);
+    }
+  }
+
+  async function handleDownload(target: 'offlineAgent' | 'whatsappAgent' | 'mobileApp') {
+    setCheckingTarget(target);
+    setDownloadNotice(null);
+    try {
+      const manifest = await api.get<DownloadsManifest>('/agent-updates/downloads');
+      const item = manifest[target];
+      if (target === 'mobileApp') {
+        setMobileModal(item);
+        return;
+      }
+      if (!item?.url) {
+        setDownloadNotice({
+          target,
+          text: `${item?.name || 'Installer'} (v${item?.version || '1.0.0'}) download URL is not configured on the server yet.`,
+        });
+        return;
+      }
+      setDownloadNotice({ target, text: `Downloading v${item.version}…` });
+      const a = document.createElement('a');
+      a.href = item.url;
+      a.target = '_blank';
+      a.rel = 'noreferrer';
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      setDownloadNotice({
+        target,
+        text: err instanceof Error ? err.message : 'Could not check latest version.',
+      });
+    } finally {
+      setCheckingTarget(null);
     }
   }
 
@@ -196,7 +241,20 @@ export default function Dashboard() {
             {whatsapp === 'not-installed' && (
               <>
                 <p className="muted small">Agent not installed on this computer.</p>
-                <button className="btn-primary btn-sm" onClick={() => setShowInstall(true)}>Install agent</button>
+                <div className="agent-actions">
+                  <button
+                    className="btn-primary btn-sm"
+                    type="button"
+                    disabled={checkingTarget === 'whatsappAgent'}
+                    onClick={() => void handleDownload('whatsappAgent')}
+                  >
+                    {checkingTarget === 'whatsappAgent' ? (
+                      <span className="btn-checking"><span className="btn-spinner" aria-hidden="true" />Checking latest version…</span>
+                    ) : 'Download WhatsApp Agent'}
+                  </button>
+                  <button className="btn-outline btn-sm" type="button" onClick={() => setShowInstall(true)}>Setup Guide</button>
+                </div>
+                {downloadNotice?.target === 'whatsappAgent' && <p className="muted small">{downloadNotice.text}</p>}
               </>
             )}
           </div>
@@ -212,10 +270,18 @@ export default function Dashboard() {
             {printer === 'connected' && <p className="ok small">Connected — ready to print slips &amp; barcodes.</p>}
             {printer === 'not-installed' && (
               <>
-                <p className="muted small">Printing is unavailable until the agent is installed on this computer.</p>
-                <a className="btn-primary btn-sm" href={PRINTING_AGENT_URL} target="_blank" rel="noreferrer">
-                  Install Printing Agent
-                </a>
+                <p className="muted small">Included inside LabPro Offline &amp; Print Agent (or use Chrome print dialog).</p>
+                <button
+                  className="btn-primary btn-sm"
+                  type="button"
+                  disabled={checkingTarget === 'offlineAgent'}
+                  onClick={() => void handleDownload('offlineAgent')}
+                >
+                  {checkingTarget === 'offlineAgent' ? (
+                    <span className="btn-checking"><span className="btn-spinner" aria-hidden="true" />Checking latest version…</span>
+                  ) : 'Download LabPro Agent (.exe)'}
+                </button>
+                {downloadNotice?.target === 'offlineAgent' && <p className="muted small">{downloadNotice.text}</p>}
               </>
             )}
           </div>
@@ -241,19 +307,68 @@ export default function Dashboard() {
             )}
             {offlineAgent === 'not-installed' && (
               <>
-                <p className="muted small">Install <code>LabPro-Agent.exe</code> on the lab PC for offline work + auto two-way sync.</p>
-                <p className="muted small">Auto-switches seamlessly when internet goes down.</p>
+                <p className="muted small">Install <code>LabPro Agent</code> on the lab PC for offline work, direct printing &amp; two-way sync.</p>
+                <button
+                  className="btn-primary btn-sm"
+                  type="button"
+                  disabled={checkingTarget === 'offlineAgent'}
+                  onClick={() => void handleDownload('offlineAgent')}
+                >
+                  {checkingTarget === 'offlineAgent' ? (
+                    <span className="btn-checking"><span className="btn-spinner" aria-hidden="true" />Checking latest version…</span>
+                  ) : 'Download Offline Agent (.exe)'}
+                </button>
+                {downloadNotice?.target === 'offlineAgent' && <p className="muted small">{downloadNotice.text}</p>}
               </>
             )}
+          </div>
+
+          <div className="card agent-card">
+            <div className="agent-card-head">
+              <h4>Mobile App</h4>
+              <span className="status-pill pill-info">Android APK</span>
+            </div>
+            <p className="muted small">Access bookings, search, and reports on Android phones.</p>
+            <button
+              className="btn-primary btn-sm"
+              type="button"
+              disabled={checkingTarget === 'mobileApp'}
+              onClick={() => void handleDownload('mobileApp')}
+            >
+              {checkingTarget === 'mobileApp' ? (
+                <span className="btn-checking"><span className="btn-spinner" aria-hidden="true" />Checking latest version…</span>
+              ) : 'Download Mobile App (QR)'}
+            </button>
           </div>
         </div>
       </section>
 
-      <p className="muted small dash-installer-note">
-        WhatsApp installer: <a href={WHATSAPP_INSTALLER_URL} target="_blank" rel="noreferrer">WhatsApp Dispatcher Setup</a>
-      </p>
-
       {showInstall && <WhatsAppInstallModal onClose={() => setShowInstall(false)} />}
+      {mobileModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mobile-dl-title" onClick={() => setMobileModal(null)}>
+          <div className="modal mobile-qr-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="login-help-modal-head">
+              <h2 id="mobile-dl-title">LabPro Mobile App (v{mobileModal.version})</h2>
+              <button type="button" className="login-help-close" onClick={() => setMobileModal(null)} aria-label="Close">×</button>
+            </div>
+            {mobileModal.url ? (
+              <div className="mobile-qr-body">
+                <p className="muted small">Scan this QR code with your Android phone camera to download the APK directly:</p>
+                {mobileModal.qrDataUrl && (
+                  <img src={mobileModal.qrDataUrl} alt="Mobile APK QR Code" className="mobile-qr-img" />
+                )}
+                <a className="btn-primary" href={mobileModal.url} target="_blank" rel="noreferrer" download>
+                  Direct Download APK (v{mobileModal.version})
+                </a>
+              </div>
+            ) : (
+              <p className="muted">
+                Mobile APK download URL is not configured on the server yet (set <code>MOBILE_APK_URL</code> in backend environment variables).
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
