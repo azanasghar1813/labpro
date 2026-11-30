@@ -320,7 +320,7 @@ router.post('/sync/push', requireAnyPermission(...SYNC_PERMS), async (req, res, 
             'SELECT ct.case_id FROM case_results r JOIN case_tests ct ON ct.id = r.case_test_id WHERE r.id = ?',
             [out.serverId],
           );
-          if (cr) await refreshCaseStatus(conn, cr.case_id, req.user.lab_id);
+          if (cr) await refreshCaseStatus(conn, cr.case_id, req.user.lab_id, { skipOutbox: true });
         }
         // Conflicts are already logged by the handler with the specific
         // reason — do not log them twice.

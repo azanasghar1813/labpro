@@ -22,6 +22,7 @@
 // matches it exactly (see offline-pc-app/printing-agent/README.md).
 // The agent's real response is always reported, never a fake success.
 const express = require('express');
+const { writeOutbox, writeCaseOutbox } = require('../outbox');
 const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
@@ -316,13 +317,19 @@ router.post('/cases/:id/pay-dues', requireAnyPermission('Search', 'Reception'), 
       return bad(res, `Due Received (Rs ${round2(amount).toFixed(2)}) cannot be more than the outstanding Balance (Rs ${balance.toFixed(2)}).`);
     }
     await conn.beginTransaction();
-    await conn.query(
+    const [payIns] = await conn.query(
       'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by) VALUES (?,?,?,?,?)',
       [c.id, mode, round2(amount), 1, req.user.id],
     );
+    await writeOutbox(conn, 'case_payments', payIns.insertId, 'INSERT', {
+      case_id: c.id,
+      payment_mode: mode,
+      amount: round2(amount),
+    });
     const duePaid = round2(Number(c.due_paid) + amount);
     const newBalance = round2(Number(c.net) - Number(c.paid) - duePaid);
     await conn.query('UPDATE cases SET due_paid = ?, balance = ? WHERE id = ?', [duePaid, newBalance, c.id]);
+    await writeCaseOutbox(conn, c.id, 'UPDATE');
     await conn.commit();
     res.json({
       message: 'Cash updated successfully',
@@ -738,6 +745,7 @@ router.post('/cases/:id/print', requireAnyPermission('Search', 'Result Entry', '
         return res.status(502).json({ error: 'Bad Gateway', message: out.error || `Printing Agent answered but did not accept the print job (HTTP ${r.status}).`, agentInstalled: true });
       }
       await pool.query('UPDATE cases SET is_printed = 1 WHERE id = ?', [c.id]);
+      await writeCaseOutbox(pool, c.id, 'UPDATE');
       const where = out.status === 'saved-to-file'
         ? 'No printer is installed on this computer, so the job was saved as a PDF file.'
         : `Printed on ${out.printer || 'the default printer'}.`;

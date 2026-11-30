@@ -13,6 +13,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../db');
+const { writeOutbox, writeCaseOutbox, writeCaseTestsOutboxForCase } = require('../outbox');
 const { applyFormulas } = require('./admin');
 const { authenticate, loadPermissions, requirePermission, requireAnyPermission } = require('../middleware/auth');
 
@@ -75,7 +76,7 @@ const COLLECTION_RESULTED =
 // After results change, recompute a case's status from its tests:
 // every test resulted -> READY when Skip Verification is ON, otherwise the
 // case waits (PENDING, is_verified = 0) for the Verification screen.
-async function refreshCaseStatus(conn, caseDbId, labId) {
+async function refreshCaseStatus(conn, caseDbId, labId, opts) {
   const [[counts]] = await conn.query(
     `SELECT COUNT(*) AS total,
             SUM(CASE WHEN (pattern = 'Collection' AND ${COLLECTION_RESULTED})
@@ -89,10 +90,13 @@ async function refreshCaseStatus(conn, caseDbId, labId) {
   const skip = await getSkipVerification(labId);
   if (skip) {
     await conn.query('UPDATE cases SET status = ?, is_verified = 1 WHERE id = ?', ['READY', caseDbId]);
+    await writeCaseOutbox(conn, caseDbId, 'UPDATE', opts);
     await conn.query("UPDATE case_tests SET status = 'READY' WHERE case_id = ?", [caseDbId]);
+    await writeCaseTestsOutboxForCase(conn, caseDbId, opts);
     return 'READY';
   }
   await conn.query("UPDATE case_tests SET status = 'READY' WHERE case_id = ?", [caseDbId]);
+  await writeCaseTestsOutboxForCase(conn, caseDbId, opts);
   return 'PENDING'; // awaiting verification
 }
 
@@ -426,6 +430,7 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     if (existing.length > 0) {
       patientId = existing[0].id; mrn = existing[0].mrn; patientNumber = existing[0].patient_number;
       await conn.query('UPDATE patients SET ? WHERE id = ?', [patientFields, patientId]);
+      await writeOutbox(conn, 'patients', patientId, 'UPDATE', { mrn, full_name: patientFields.full_name, phone: patientFields.phone });
     } else {
       const [[maxMrn]] = await conn.query('SELECT MAX(CAST(mrn AS UNSIGNED)) AS m FROM patients');
       const nextMrn = String((Number(maxMrn?.m) || 4055933) + 1);
@@ -440,6 +445,7 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
          patientFields.email, patientFields.address, patientFields.passport, patientFields.flight, patientFields.ward, patientFields.photo],
       );
       patientId = ins.insertId; mrn = nextMrn; patientNumber = nextMrn;
+      await writeOutbox(conn, 'patients', patientId, 'INSERT', { mrn, full_name: patientFields.full_name, phone: patientFields.phone });
     }
 
     // Case ID: YYYYMMDD + two-digit daily sequence.
@@ -464,6 +470,10 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
        b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null],
     );
     const caseDbId = caseIns.insertId;
+    await writeOutbox(conn, 'cases', caseDbId, 'INSERT', {
+      case_id: caseId, patient_id: patientId, status: 'PENDING',
+      total: billing.total, net: billing.net, balance: billing.balance,
+    });
 
     // Per-test rows: discount allocated in proportion to charges so the
     // per-test Discount column and the case totals always agree.
@@ -477,17 +487,23 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     for (let i = 0; i < testIds.length; i += 1) {
       const charge = charges[i];
       const discount = billing.total > 0 ? round2((charge / billing.total) * billing.discountAmount) : 0;
-      await conn.query(
+      const [ctIns] = await conn.query(
         `INSERT INTO case_tests (case_id, test_id, charges, discount, net, is_urgent, is_collected, status)
          VALUES (?,?,?,?,?,?, ?, 'PENDING')`,
         [caseDbId, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtBooking],
       );
+      await writeOutbox(conn, 'case_tests', ctIns.insertId, 'INSERT', {
+        case_id: caseDbId, test_id: testIds[i], status: 'PENDING',
+      });
     }
     if (billing.paid > 0) {
-      await conn.query(
+      const [payIns] = await conn.query(
         'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by) VALUES (?,?,?,?,?)',
         [caseDbId, b.paymentMode || 'Cash', billing.paid, 0, req.user.id],
       );
+      await writeOutbox(conn, 'case_payments', payIns.insertId, 'INSERT', {
+        case_id: caseDbId, payment_mode: b.paymentMode || 'Cash', amount: billing.paid,
+      });
     }
     await conn.commit();
     res.status(201).json({
@@ -547,7 +563,10 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     if (!Array.isArray(b.tests) || b.tests.length === 0) errors.push('Select at least one test.');
     if (errors.length > 0) return bad(res, errors.join(' '));
     await conn.beginTransaction();
-    const [[c]] = await conn.query('SELECT id, patient_id, lab_id, status, due_paid FROM cases WHERE id = ? OR case_id = ?', [req.params.id, req.params.id]);
+    const [[c]] = await conn.query(
+      'SELECT c.id, c.case_id, c.patient_id, c.lab_id, c.status, c.due_paid, p.mrn FROM cases c JOIN patients p ON p.id = c.patient_id WHERE c.id = ? OR c.case_id = ?',
+      [req.params.id, req.params.id],
+    );
     if (!c) { await conn.rollback(); return res.status(404).json({ error: 'Not Found', message: 'Case not found.' }); }
     if (c.status === 'CANCELLED') { await conn.rollback(); return bad(res, 'A cancelled case cannot be edited.'); }
 
@@ -567,6 +586,9 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
        b.gender || 'Male', b.cnic || null, b.email || null, b.address || null, b.passport || null,
        b.flight || null, b.ward || 'OUTDOOR', b.patientPhoto || null, c.patient_id],
     );
+    await writeOutbox(conn, 'patients', c.patient_id, 'UPDATE', {
+      mrn: c.mrn, full_name: String(b.patientName).trim(), phone,
+    });
     await conn.query(
       `UPDATE cases SET collection_point_id = ?, panel_id = ?, consultant_id = ?, due_at = ?,
          total = ?, discount_percent = ?, discount_amount = ?, discount_reason = ?, net = ?,
@@ -578,6 +600,7 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
        b.homeSampleCollection ? 1 : 0, b.homeSampleAddress || null, b.remarks || null,
        b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null, c.id],
     );
+    await writeCaseOutbox(conn, c.id, 'UPDATE');
     // Replace the test list (results of removed tests are deleted by cascade).
     await conn.query('DELETE FROM case_tests WHERE case_id = ?', [c.id]);
     // Same phlebotomy rule as booking create: home sample + toggle ON
@@ -588,18 +611,24 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     for (let i = 0; i < testIds.length; i += 1) {
       const charge = charges[i];
       const discount = billing.total > 0 ? round2((charge / billing.total) * billing.discountAmount) : 0;
-      await conn.query(
+      const [ctIns] = await conn.query(
         `INSERT INTO case_tests (case_id, test_id, charges, discount, net, is_urgent, is_collected, status)
          VALUES (?,?,?,?,?,?, ?, 'PENDING')`,
         [c.id, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtEdit],
       );
+      await writeOutbox(conn, 'case_tests', ctIns.insertId, 'INSERT', {
+        case_id: c.id, test_id: testIds[i], status: 'PENDING',
+      });
     }
     await conn.query('DELETE FROM case_payments WHERE case_id = ? AND is_due_payment = 0', [c.id]);
     if (billing.paid > 0) {
-      await conn.query(
+      const [payIns] = await conn.query(
         'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by) VALUES (?,?,?,?,?)',
         [c.id, b.paymentMode || 'Cash', billing.paid, 0, req.user.id],
       );
+      await writeOutbox(conn, 'case_payments', payIns.insertId, 'INSERT', {
+        case_id: c.id, payment_mode: b.paymentMode || 'Cash', amount: billing.paid,
+      });
     }
     await conn.commit();
     // Phase 6 fix: the response must echo the PERSISTED row, not the
@@ -699,7 +728,7 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
   try {
     const b = req.body || {};
     const [[ct]] = await conn.query(
-      `SELECT ct.id, ct.case_id, ct.test_id, t.name AS test_name, t.pattern, t.ref_min, t.ref_max,
+      `SELECT ct.id, ct.case_id, ct.test_id, ct.status, t.name AS test_name, t.pattern, t.ref_min, t.ref_max,
               t.min_critical, t.max_critical, c.lab_id, p.age, p.gender
        FROM case_tests ct JOIN tests t ON t.id = ct.test_id JOIN cases c ON c.id = ct.case_id
        JOIN patients p ON p.id = c.patient_id
@@ -711,11 +740,13 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
     await conn.beginTransaction();
     if (b.isUrgent !== undefined) {
       await conn.query('UPDATE case_tests SET is_urgent = ? WHERE id = ?', [b.isUrgent ? 1 : 0, ct.id]);
+      await writeOutbox(conn, 'case_tests', ct.id, 'UPDATE', { case_id: ct.case_id, test_id: ct.test_id, status: ct.status });
     }
     if (b.signatureId !== undefined && b.signatureId !== null) {
       const [[sig]] = await conn.query('SELECT id FROM signatures WHERE id = ? AND lab_id = ?', [b.signatureId, ct.lab_id]);
       if (!sig) { await conn.rollback(); return bad(res, 'Signature doctor does not exist for this lab.'); }
       await conn.query('UPDATE cases SET signature_id = ? WHERE id = ?', [b.signatureId, ct.case_id]);
+      await writeCaseOutbox(conn, ct.case_id, 'UPDATE');
     }
 
     if (ct.pattern === 'Collection') {
@@ -730,7 +761,11 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
         if (!sub) { await conn.rollback(); return bad(res, `Parameter ${r.subTestId} does not belong to this test.`); }
         if (r.value === undefined || r.value === null || String(r.value).trim() === '') continue; // blank = not entered
         const flag = computeFlag(r.value, sub.ref_min, sub.ref_max, sub.min_critical, sub.max_critical);
-        await conn.query(
+        const [[existingRes]] = await conn.query(
+          'SELECT id FROM case_results WHERE case_test_id = ? AND sub_test_id = ?',
+          [ct.id, sub.id],
+        );
+        const [crIns] = await conn.query(
           `INSERT INTO case_results (case_test_id, sub_test_id, result_value, flag, comments, attachment, entered_by, verified_by)
            VALUES (?,?,?,?,?,?,?,?)
            ON DUPLICATE KEY UPDATE result_value = VALUES(result_value), flag = VALUES(flag),
@@ -739,6 +774,9 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
           [ct.id, sub.id, String(r.value).trim(), flag, r.comments || null, r.attachment || null,
            req.user.id, r.verify ? req.user.id : null],
         );
+        await writeOutbox(conn, 'case_results', existingRes ? existingRes.id : crIns.insertId, existingRes ? 'UPDATE' : 'INSERT', {
+          case_test_id: ct.id, sub_test_id: sub.id, result_value: String(r.value).trim(),
+        });
         await conn.query(
           'INSERT INTO case_result_history (case_test_id, sub_test_id, result_value, flag, entered_by) VALUES (?,?,?,?,?)',
           [ct.id, sub.id, String(r.value).trim(), flag, req.user.id],
@@ -755,6 +793,7 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
         'UPDATE case_tests SET result_value = ?, flag = ?, result_comments = ? WHERE id = ?',
         [String(b.value).trim(), flag, b.comments || null, ct.id],
       );
+      await writeOutbox(conn, 'case_tests', ct.id, 'UPDATE', { case_id: ct.case_id, test_id: ct.test_id, status: ct.status });
       await conn.query(
         'INSERT INTO case_result_history (case_test_id, sub_test_id, result_value, flag, entered_by) VALUES (?,?,NULL,?,?)',
         [ct.id, String(b.value).trim(), flag, req.user.id],
@@ -806,7 +845,9 @@ router.post('/cases/:id/verify', requirePermission('Verification'), async (req, 
     const waiting = await isAwaitingVerification(conn, c.id);
     if (!waiting) { await conn.rollback(); return bad(res, 'This case has no saved results waiting for verification.'); }
     await conn.query("UPDATE cases SET status = 'READY', is_verified = 1 WHERE id = ?", [c.id]);
+    await writeCaseOutbox(conn, c.id, 'UPDATE');
     await conn.query("UPDATE case_tests SET status = 'VERIFIED' WHERE case_id = ?", [c.id]);
+    await writeCaseTestsOutboxForCase(conn, c.id);
     await conn.commit();
     res.json({ message: 'Case verified successfully.', caseStatus: 'READY' });
   } catch (err) {

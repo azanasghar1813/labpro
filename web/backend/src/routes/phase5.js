@@ -15,6 +15,7 @@ const multer = require('multer');
 const { spawn, execFile } = require('child_process');
 const config = require('../config');
 const { pool } = require('../db');
+const { writeOutbox, writeCaseOutbox, writeCaseTestOutbox, writeCaseTestsOutboxForCase } = require('../outbox');
 const { COLLECTION_RESULTED } = require('./clinical');
 const { authenticate, loadPermissions, requirePermission, requireAnyPermission } = require('../middleware/auth');
 
@@ -1013,17 +1014,25 @@ router.post('/lis/import', requirePermission('Result Entry'), async (req, res, n
       const m = await matchImportRow(labIdOf(req), r);
       if (!m.matched) { errors.push(`${r.caseId || '(no case)'} / ${r.testName || '(no test)'}: ${m.error}`); continue; }
       if (m.subTestId) {
-        await conn.query(
+        const [[existingRes]] = await conn.query(
+          'SELECT id FROM case_results WHERE case_test_id = ? AND sub_test_id = ?',
+          [m.caseTestId, m.subTestId],
+        );
+        const [crIns] = await conn.query(
           `INSERT INTO case_results (case_test_id, sub_test_id, result_value, flag, entered_by)
            VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE result_value = VALUES(result_value), flag = VALUES(flag), entered_by = VALUES(entered_by)`,
           [m.caseTestId, m.subTestId, String(r.value).trim(), m.flag, req.user.id],
         );
+        await writeOutbox(conn, 'case_results', existingRes ? existingRes.id : crIns.insertId, existingRes ? 'UPDATE' : 'INSERT', {
+          case_test_id: m.caseTestId, sub_test_id: m.subTestId, result_value: String(r.value).trim(),
+        });
         await conn.query(
           'INSERT INTO case_result_history (case_test_id, sub_test_id, result_value, flag, entered_by) VALUES (?,?,?,?,?)',
           [m.caseTestId, m.subTestId, String(r.value).trim(), m.flag, req.user.id],
         );
       } else {
         await conn.query('UPDATE case_tests SET result_value = ?, flag = ? WHERE id = ?', [String(r.value).trim(), m.flag, m.caseTestId]);
+        await writeCaseTestOutbox(conn, m.caseTestId, 'UPDATE');
         await conn.query(
           'INSERT INTO case_result_history (case_test_id, sub_test_id, result_value, flag, entered_by) VALUES (?,?,NULL,?,?)',
           [m.caseTestId, String(r.value).trim(), m.flag, req.user.id],
@@ -1046,8 +1055,10 @@ router.post('/lis/import', requirePermission('Result Entry'), async (req, res, n
       if (Number(counts.total) > 0 && Number(counts.resulted) === Number(counts.total)) {
         if (skipVerification) {
           await conn.query("UPDATE cases SET status = 'READY', is_verified = 1 WHERE id = ?", [caseDbId]);
+          await writeCaseOutbox(conn, caseDbId, 'UPDATE');
         }
         await conn.query("UPDATE case_tests SET status = 'READY' WHERE case_id = ?", [caseDbId]);
+        await writeCaseTestsOutboxForCase(conn, caseDbId);
       }
     }
     const [ins] = await conn.query(
@@ -1146,7 +1157,9 @@ router.post('/phlebotomy/:caseId/collect', requirePermission('Phlebotomy'), asyn
     if (!c) { await conn.rollback(); return notFound(res, 'Case not found.'); }
     if (c.home_sample_collection !== 1) { await conn.rollback(); return bad(res, 'This case is not a home sample collection.'); }
     await conn.query('UPDATE case_tests SET is_collected = 1 WHERE case_id = ?', [c.id]);
+    await writeCaseTestsOutboxForCase(conn, c.id);
     await conn.query('UPDATE cases SET collected_by = ?, collected_at = NOW() WHERE id = ?', [req.user.id, c.id]);
+    await writeCaseOutbox(conn, c.id, 'UPDATE');
     await conn.commit();
     res.json({ message: `Sample collected for case ${c.case_id}.`, caseId: c.case_id });
   } catch (err) {
@@ -1223,6 +1236,7 @@ router.post('/cases/:id/refund', requireAnyPermission('Search', 'Reception'), as
       [c.id, round2(amount), mode, req.body?.reason ? String(req.body.reason).trim() : null, req.user.id],
     );
     await conn.query('UPDATE cases SET paid = ?, due_paid = ?, balance = ? WHERE id = ?', [newPaid, newDuePaid, newBalance, c.id]);
+    await writeCaseOutbox(conn, c.id, 'UPDATE');
     await audit(conn, labIdOf(req), req.user.id, 'case.refund', 'case', c.id,
       `Refund Rs ${round2(amount).toFixed(2)} (${mode}) on case ${c.case_id}${req.body?.reason ? ` — ${String(req.body.reason).trim()}` : ''}. Paid ${Number(c.paid)} -> ${newPaid}, Due Paid ${Number(c.due_paid)} -> ${newDuePaid}, Balance -> ${newBalance}.`);
     await conn.commit();

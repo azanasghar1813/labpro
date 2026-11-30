@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const { pool } = require('../db');
+const { writeOutbox } = require('../outbox');
 const { authenticate, loadPermissions, requirePermission, requireAnyPermission } = require('../middleware/auth');
 const { evaluateFormula, roundTo } = require('../lib/formulas');
 
@@ -1111,12 +1112,21 @@ async function applyFormulas(conn, caseTestId, testId, patientAge, patientSex) {
     const value = roundTo(raw, f.round_decimals);
     const [[sub]] = await conn.query('SELECT ref_min, ref_max, min_critical, max_critical FROM sub_tests WHERE id = ?', [f.result_sub_test_id]);
     const flag = computeFlag(value, sub);
-    await conn.query(
+    const [[existingRes]] = await conn.query(
+      'SELECT id FROM case_results WHERE case_test_id = ? AND sub_test_id = ?',
+      [caseTestId, f.result_sub_test_id],
+    );
+    const [resIns] = await conn.query(
       `INSERT INTO case_results (case_test_id, sub_test_id, result_value, flag)
        VALUES (?,?,?,?)
        ON DUPLICATE KEY UPDATE result_value = VALUES(result_value), flag = VALUES(flag)`,
       [caseTestId, f.result_sub_test_id, String(value), flag],
     );
+    await writeOutbox(conn, 'case_results', existingRes ? existingRes.id : resIns.insertId, existingRes ? 'UPDATE' : 'INSERT', {
+      case_test_id: caseTestId,
+      sub_test_id: f.result_sub_test_id,
+      result_value: String(value),
+    });
     values[String((await conn.query('SELECT taid FROM sub_tests WHERE id = ?', [f.result_sub_test_id]))[0][0]?.taid)] = value;
     derived.push({ formulaId: f.id, subTestId: f.result_sub_test_id, value: String(value), flag });
   }
