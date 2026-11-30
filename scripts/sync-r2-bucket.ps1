@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $dest = Join-Path $root 'R2_Bucket'
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
-Get-ChildItem $dest -Include *.exe, *.apk -File | Remove-Item -Force
+Get-ChildItem $dest -File | Where-Object { $_.Extension -in '.exe', '.apk' } | Remove-Item -Force
 
 Get-ChildItem (Join-Path $root 'offline-pc-app\labpro-agent\dist') -Filter '*.exe' -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName $dest -Force }
 Get-ChildItem (Join-Path $root 'offline-pc-app\whatsapp-agent\dist') -Filter '*.exe' -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName $dest -Force }

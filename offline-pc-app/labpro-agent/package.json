@@ -34,6 +34,14 @@
     "files": [
       "src/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      { "from": "../../web/backend/src", "to": "bundled/backend/src" },
+      { "from": "../../web/backend/node_modules", "to": "bundled/backend/node_modules" },
+      { "from": "../offline/sync.js", "to": "bundled/offline/sync.js" },
+      { "from": "../offline/node_modules", "to": "bundled/offline/node_modules" },
+      { "from": "../printing-agent/src", "to": "bundled/printing-agent/src" },
+      { "from": "../printing-agent/node_modules", "to": "bundled/printing-agent/node_modules" }
     ]
   },
   "engines": {

@@ -2,6 +2,7 @@
 //   1. Printing Agent on 127.0.0.1:59160
 //   2. Local Offline API on 127.0.0.1:4001 (+ /agent/sync-status, /agent/sync-now)
 //   3. Background Two-Way Sync Worker every SYNC_INTERVAL_MS (default 30s)
+const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
@@ -14,7 +15,19 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 
-const backendDir = path.join(__dirname, '..', '..', '..', 'web', 'backend', 'src');
+const bundledRoot = path.join(process.resourcesPath || '', 'bundled');
+const isPackaged = fs.existsSync(bundledRoot);
+
+const backendDir = isPackaged
+  ? path.join(bundledRoot, 'backend', 'src')
+  : path.join(__dirname, '..', '..', '..', 'web', 'backend', 'src');
+const syncModulePath = isPackaged
+  ? path.join(bundledRoot, 'offline', 'sync')
+  : path.join(__dirname, '..', '..', 'offline', 'sync');
+const printServerPath = isPackaged
+  ? path.join(bundledRoot, 'printing-agent', 'src', 'server')
+  : path.join(__dirname, '..', '..', 'printing-agent', 'src', 'server');
+
 const config = require(path.join(backendDir, 'config'));
 const { pool, checkDb } = require(path.join(backendDir, 'db'));
 const { errorHandler, notFound } = require(path.join(backendDir, 'middleware', 'errorHandler'));
@@ -27,8 +40,8 @@ const phase5Routes = require(path.join(backendDir, 'routes', 'phase5'));
 const syncRoutes = require(path.join(backendDir, 'routes', 'sync'));
 const agentUpdatesRoutes = require(path.join(backendDir, 'routes', 'agent-updates'));
 
-const { runSyncOnce } = require('../../offline/sync');
-const { createServer: createPrintServer } = require('../../printing-agent/src/server');
+const { runSyncOnce } = require(syncModulePath);
+const { createServer: createPrintServer } = require(printServerPath);
 
 const SYNC_INTERVAL_MS = parseInt(process.env.SYNC_INTERVAL_MS || '30000', 10);
 

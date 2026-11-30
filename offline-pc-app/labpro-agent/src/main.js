@@ -1,5 +1,6 @@
 // LabPro Unified Local Agent — Electron Main Process (Tray + Status Window).
 const { app, BrowserWindow, Tray, Menu, ipcMain } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const { startAgentServices } = require('./agent-server');
 
@@ -47,7 +48,10 @@ function createWindow() {
 }
 
 function createTray() {
-  const iconPath = path.join(__dirname, '..', '..', 'printing-agent', 'src', 'renderer', 'tray.png');
+  const bundledTray = path.join(process.resourcesPath || '', 'bundled', 'printing-agent', 'src', 'renderer', 'tray.png');
+  const iconPath = fs.existsSync(bundledTray)
+    ? bundledTray
+    : path.join(__dirname, '..', '..', 'printing-agent', 'src', 'renderer', 'tray.png');
   tray = new Tray(iconPath);
   tray.setToolTip('LabPro Local Agent — Running in background');
   const menu = Menu.buildFromTemplate([
