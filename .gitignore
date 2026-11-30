@@ -22,6 +22,9 @@ npm-debug.log*
 .packages
 mobile-app/build/
 
+# Build artifacts / R2 upload staging
+R2_Bucket/
+
 # IDE & OS
 .DS_Store
 Thumbs.db

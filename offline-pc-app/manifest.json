@@ -1,0 +1,17 @@
+{
+  "offlineAgent": {
+    "name": "LabPro Offline & Print Agent",
+    "version": "1.0.0",
+    "url": "https://pub-dd295cb302544b9098e22c51d2dc68c5.r2.dev/LabPro%20Agent%20Setup%201.0.0.exe"
+  },
+  "whatsappAgent": {
+    "name": "LabPro WhatsApp Agent",
+    "version": "1.0.0",
+    "url": "https://pub-dd295cb302544b9098e22c51d2dc68c5.r2.dev/LabPro-WhatsApp-Agent-Setup-1.0.0.exe"
+  },
+  "mobileApp": {
+    "name": "LabPro Mobile (Android APK)",
+    "version": "1.0.0",
+    "url": "https://pub-dd295cb302544b9098e22c51d2dc68c5.r2.dev/app-release.apk"
+  }
+}
