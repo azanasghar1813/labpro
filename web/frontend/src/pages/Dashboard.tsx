@@ -80,21 +80,63 @@ export default function Dashboard() {
   }, []);
 
   return (
-    <div>
+    <div className="dashboard-page">
       <div className="lab-banner">
-        {lab?.logoUrl && <img src={lab.logoUrl.startsWith('http') ? lab.logoUrl : `${API_BASE}${lab.logoUrl}`} alt="Lab logo" style={{ maxHeight: 60 }} />}
-        <h2>{lab?.name ?? 'Tayyaba Medical Store and Laboratory'}</h2>
-        <p>{lab?.slogan ?? 'We Provide Quality and Economy Together'}</p>
-        {(lab?.phone || lab?.email || lab?.address) && (
-          <p className="muted small">{[lab?.address, lab?.phone ? `Phone: ${lab.phone}` : '', lab?.email].filter(Boolean).join(' | ')}</p>
-        )}
+        <div className="lab-banner-main">
+          {lab?.logoUrl ? (
+            <img src={lab.logoUrl.startsWith('http') ? lab.logoUrl : `${API_BASE}${lab.logoUrl}`} alt="Lab logo" className="lab-banner-logo" />
+          ) : (
+            <div className="lab-banner-emblem" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 3h6" />
+                <path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 19.5h9.6a2 2 0 0 0 1.7-3L14 9V3" />
+                <path d="M7.5 14.5h9" />
+              </svg>
+            </div>
+          )}
+          <div>
+            <h2>{lab?.name ?? 'Tayyaba Medical Store and Laboratory'}</h2>
+            <p className="lab-banner-slogan">{lab?.slogan ?? 'We Provide Quality and Economy Together'}</p>
+            {(lab?.phone || lab?.email || lab?.address) && (
+              <p className="lab-banner-meta">{[lab?.address, lab?.phone ? `Phone: ${lab.phone}` : '', lab?.email].filter(Boolean).join('  ·  ')}</p>
+            )}
+          </div>
+        </div>
       </div>
 
+      {loadError && <p className="error-box error">{loadError}</p>}
+
+      <section aria-label="Patients and samples" className="dash-section">
+        <h3 className="dash-section-title">Overview</h3>
+        <div className="stat-grid">
+          <div className="stat-card">
+            <span className="stat-label">Total Patients Served</span>
+            <strong className="stat-value">{summary?.totalPatientsServed ?? 0}</strong>
+          </div>
+          <div className="stat-card stat-blue">
+            <span className="stat-label">Today Patients</span>
+            <strong className="stat-value">{summary?.todayPatients ?? 0}</strong>
+          </div>
+          <div className="stat-card">
+            <span className="stat-label">Today Samples</span>
+            <strong className="stat-value">{summary?.todaySamples ?? 0}</strong>
+          </div>
+          <div className="stat-card stat-green">
+            <span className="stat-label">Completed Samples</span>
+            <strong className="stat-value">{summary?.completedSamples ?? 0}</strong>
+          </div>
+          <div className="stat-card stat-amber">
+            <span className="stat-label">Pending Samples</span>
+            <strong className="stat-value">{summary?.pendingSamples ?? 0}</strong>
+          </div>
+        </div>
+      </section>
+
       {stockWarnings.length > 0 && (
-        <section aria-label="Stock warnings">
-          <h3>Stock Warnings ({stockWarnings.length})</h3>
-          <div className="card">
-            <ul>
+        <section aria-label="Stock warnings" className="dash-section">
+          <h3 className="dash-section-title">Stock Warnings ({stockWarnings.length})</h3>
+          <div className="card dash-warning-card">
+            <ul className="dash-warning-list">
               {stockWarnings.map((w) => (
                 <li key={w.id}><strong>{w.name}</strong> — {w.warnings.join('; ')}</li>
               ))}
@@ -104,62 +146,63 @@ export default function Dashboard() {
         </section>
       )}
 
-      <section aria-label="Agents">
-        <h3>Agents</h3>
+      <section aria-label="Agents" className="dash-section">
+        <h3 className="dash-section-title">Desktop &amp; Offline Agents</h3>
         <div className="cards">
-          <div className="card">
-            <h4>WhatsApp Agent</h4>
-            {whatsapp === 'checking' && <p>Checking…</p>}
+          <div className="card agent-card">
+            <div className="agent-card-head">
+              <h4>WhatsApp Agent</h4>
+              {whatsapp === 'checking' && <span className="status-pill pill-muted">Checking…</span>}
+              {whatsapp === 'connected' && !whatsappConfigured && <span className="status-pill pill-warn">Not Configured</span>}
+              {whatsapp === 'connected' && whatsappConfigured && <span className="status-pill pill-ok">Connected</span>}
+              {whatsapp === 'not-installed' && <span className="status-pill pill-muted">Not Installed</span>}
+            </div>
+            {whatsapp === 'checking' && <p className="muted small">Checking local WhatsApp agent…</p>}
             {whatsapp === 'connected' && !whatsappConfigured && (
-              <p className="warning">Connected — not configured: {whatsappReason || 'WhatsApp Business credentials not configured'}. Add Meta credentials in the WhatsApp agent.</p>
+              <p className="warning small">{whatsappReason || 'WhatsApp Business credentials not configured'}. Add Meta credentials in the WhatsApp agent.</p>
             )}
-            {whatsapp === 'connected' && whatsappConfigured && <p className="ok">Connected{whatsappDetail ? ` (${whatsappDetail})` : ''}</p>}
+            {whatsapp === 'connected' && whatsappConfigured && (
+              <p className="ok small">Ready to send{whatsappDetail ? ` (${whatsappDetail})` : ''}</p>
+            )}
             {whatsapp === 'not-installed' && (
               <>
-                <p>Agent not installed.</p>
-                <button className="btn-primary" onClick={() => setShowInstall(true)}>Install agent</button>
+                <p className="muted small">Agent not installed on this computer.</p>
+                <button className="btn-primary btn-sm" onClick={() => setShowInstall(true)}>Install agent</button>
               </>
             )}
           </div>
-          <div className="card">
-            <h4>Printer Agent</h4>
-            {printer === 'checking' && <p>Checking…</p>}
-            {printer === 'connected' && <p className="ok">Connected — ready to print</p>}
+
+          <div className="card agent-card">
+            <div className="agent-card-head">
+              <h4>Printer Agent</h4>
+              {printer === 'checking' && <span className="status-pill pill-muted">Checking…</span>}
+              {printer === 'connected' && <span className="status-pill pill-ok">Connected</span>}
+              {printer === 'not-installed' && <span className="status-pill pill-muted">Not Installed</span>}
+            </div>
+            {printer === 'checking' && <p className="muted small">Checking local printing agent…</p>}
+            {printer === 'connected' && <p className="ok small">Connected — ready to print slips &amp; barcodes.</p>}
             {printer === 'not-installed' && (
               <>
-                <p>Agent not installed. Printing is unavailable until the agent is installed on this computer.</p>
-                <a className="btn-primary" href={PRINTING_AGENT_URL} target="_blank" rel="noreferrer">
+                <p className="muted small">Printing is unavailable until the agent is installed on this computer.</p>
+                <a className="btn-primary btn-sm" href={PRINTING_AGENT_URL} target="_blank" rel="noreferrer">
                   Install Printing Agent
                 </a>
               </>
             )}
           </div>
-          <div className="card">
-            <h4>Offline Agent</h4>
-            <p>Offline mode is available on the lab PC — see <code>offline-pc-app/offline/</code> (local database + app, syncs to the cloud when internet returns).</p>
+
+          <div className="card agent-card">
+            <div className="agent-card-head">
+              <h4>Offline Agent</h4>
+              <span className="status-pill pill-info">Local Mode</span>
+            </div>
+            <p className="muted small">Offline mode is available on the lab PC — see <code>offline-pc-app/offline/</code> (local database + app, syncs to the cloud when internet returns).</p>
             <p className="muted small">Runs locally with no internet; the sync engine pushes lab work up and pulls reference data down.</p>
           </div>
         </div>
       </section>
 
-      <section aria-label="Patients and samples">
-        <div className="cards">
-          <div className="card">
-            <h4>Patients</h4>
-            {loadError && <p className="error">{loadError}</p>}
-            <p>Total Patients Served: <strong>{summary?.totalPatientsServed ?? 0}</strong></p>
-            <p>Today Patients: <strong>{summary?.todayPatients ?? 0}</strong></p>
-          </div>
-          <div className="card">
-            <h4>Samples</h4>
-            <p>Today Samples: <strong>{summary?.todaySamples ?? 0}</strong></p>
-            <p>Completed: <strong>{summary?.completedSamples ?? 0}</strong></p>
-            <p>Pending: <strong>{summary?.pendingSamples ?? 0}</strong></p>
-          </div>
-        </div>
-      </section>
-
-      <p className="muted small">
+      <p className="muted small dash-installer-note">
         WhatsApp installer: <a href={WHATSAPP_INSTALLER_URL} target="_blank" rel="noreferrer">WhatsApp Dispatcher Setup</a>
       </p>
 

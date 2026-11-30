@@ -86,8 +86,17 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="app-shell">
       {!collapsed && (
         <aside className="sidebar">
-          <div className="brand">LabPro</div>
-          <nav>
+          <div className="brand">
+            <span className="brand-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 3h6" />
+                <path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 19.5h9.6a2 2 0 0 0 1.7-3L14 9V3" />
+                <path d="M7.5 14.5h9" />
+              </svg>
+            </span>
+            <span>Lab<span className="brand-accent">Pro</span></span>
+          </div>
+          <nav aria-label="Main navigation">
             {visibleMenu.map((item) => (
               <NavLink key={item.to} to={item.to} className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
                 {item.label}
@@ -96,8 +105,13 @@ export default function Layout({ children }: { children: ReactNode }) {
             {visibleMenu.length === 0 && <p className="nav-empty">No screens available for your role.</p>}
           </nav>
           <div className="sidebar-user">
-            <div>{user?.userid}</div>
-            <div className="muted">{user?.role}</div>
+            <div className="sidebar-avatar" aria-hidden="true">
+              {(user?.userid || 'U').slice(0, 1).toUpperCase()}
+            </div>
+            <div className="sidebar-user-meta">
+              <div className="sidebar-user-name">{user?.userid}</div>
+              <div className="sidebar-user-role">{user?.role}</div>
+            </div>
           </div>
         </aside>
       )}
