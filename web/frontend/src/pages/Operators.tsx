@@ -140,7 +140,7 @@ export default function Operators() {
             {operators.map((op, i) => (
               <tr key={op.id}>
                 <td>{i + 1}</td>
-                <td>Tayyah Medical Store</td>
+                <td>Tayyaba Medical Store and Laboratory</td>
                 <td>{op.role}</td>
                 <td>{op.name}</td>
                 <td>

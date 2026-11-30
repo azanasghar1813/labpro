@@ -2,9 +2,9 @@
 // Idempotent: safe to re-run (INSERT ... ON DUPLICATE KEY UPDATE /
 // existence checks). Run after migrations:  npm run migrate && npm run seed
 //
-// DEMO-ONLY CREDENTIALS (change before any real use):
-//   Lab login  demo demo   / demo123   (Admin, all 25 permissions)
-//   Lab login  demo1122   / demo123   (RECEPTION; Dashboard, Reception,
+// DEFAULT CREDENTIALS (change before real production use):
+//   Lab login  admin / admin   (Admin, all 25 permissions)
+//   Lab login  demo1122 / demo123   (RECEPTION; Dashboard, Reception,
 //                                      Search, WorkList, Password)
 //   Patient login (online report)  4055934 / patient123
 // The demo1122 password was not recorded in the spec; "demo123" is a seed
@@ -228,6 +228,7 @@ const CBC_SUB_TESTS = [
 ];
 
 async function main() {
+  const adminHash = await bcrypt.hash('admin', 10);
   const labHash = await bcrypt.hash('demo123', 10);
   const patientHash = await bcrypt.hash('patient123', 10);
 
@@ -287,17 +288,17 @@ async function main() {
     );
   }
 
-  // Operators (demo-only credentials — see header comment).
+  // Operators (default credentials — see header comment).
   const operators = [
-    { name: 'demo demo', role: 'Admin', designation: 'Admin', contact: '0300-0000000', perms: PERMISSIONS },
-    { name: 'demo1122', role: 'RECEPTION', designation: 'Receptionist', contact: '0300-0000000', perms: ['Dashboard', 'Reception', 'Search', 'WorkList', 'Password'] },
+    { name: 'admin', hash: adminHash, role: 'Admin', designation: 'Admin', contact: '0300-0000000', perms: PERMISSIONS },
+    { name: 'demo1122', hash: labHash, role: 'RECEPTION', designation: 'Receptionist', contact: '0300-0000000', perms: ['Dashboard', 'Reception', 'Search', 'WorkList', 'Password'] },
   ];
   for (const op of operators) {
     await pool.query(
       `INSERT INTO operators (lab_id, name, password_hash, designation, contact, role)
        VALUES (?,?,?,?,?,?)
        ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), role = VALUES(role)`,
-      [labId, op.name, labHash, op.designation, op.contact, op.role],
+      [labId, op.name, op.hash, op.designation, op.contact, op.role],
     );
     const [[row]] = await pool.query('SELECT id FROM operators WHERE lab_id = ? AND name = ?', [labId, op.name]);
     await pool.query('DELETE FROM operator_permissions WHERE operator_id = ?', [row.id]);
@@ -358,7 +359,7 @@ async function main() {
   }
 
   console.log('Seed complete.');
-  console.log('  Lab logins: demo demo / demo123 (Admin, all 25 permissions); demo1122 / demo123 (RECEPTION)');
+  console.log('  Lab logins: admin / admin (Admin, all 25 permissions); demo1122 / demo123 (RECEPTION)');
   console.log('  Patient login: 4055934 / patient123');
   console.log(`  Tests seeded: 8 named tests + ${EXTRA_TESTS.length} generic seed tests + CBC with 28 sub-tests (display numbers 1-28, unique)`);
   await pool.end();

@@ -43,7 +43,7 @@ export default function NotificationSettings() {
   const [emailReady, setEmailReady] = useState('');
 
   const [testTo, setTestTo] = useState('');
-  const [testMessage, setTestMessage] = useState('Test message from TayyahLab Pro.');
+  const [testMessage, setTestMessage] = useState('Test message from LabPro.');
   const [testResult, setTestResult] = useState('');
 
   async function load() {

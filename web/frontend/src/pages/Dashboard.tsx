@@ -83,7 +83,7 @@ export default function Dashboard() {
     <div>
       <div className="lab-banner">
         {lab?.logoUrl && <img src={lab.logoUrl.startsWith('http') ? lab.logoUrl : `${API_BASE}${lab.logoUrl}`} alt="Lab logo" style={{ maxHeight: 60 }} />}
-        <h2>{lab?.name ?? 'Tayyah Medical Store'}</h2>
+        <h2>{lab?.name ?? 'Tayyaba Medical Store and Laboratory'}</h2>
         <p>{lab?.slogan ?? 'We Provide Quality and Economy Together'}</p>
         {(lab?.phone || lab?.email || lab?.address) && (
           <p className="muted small">{[lab?.address, lab?.phone ? `Phone: ${lab.phone}` : '', lab?.email].filter(Boolean).join(' | ')}</p>

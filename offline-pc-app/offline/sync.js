@@ -19,8 +19,8 @@
 // for the lab to review.
 //
 // Usage:
-//   CLOUD_API_URL=http://localhost:4002 SYNC_USER="demo demo" \
-//   SYNC_PASSWORD=demo123 node sync.js
+//   CLOUD_API_URL=http://localhost:4002 SYNC_USER="admin" \
+//   SYNC_PASSWORD=admin node sync.js
 // Credentials come from the environment only — never commit them.
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const mysql = require('mysql2/promise');
@@ -33,8 +33,8 @@ const LOCAL_DB = {
   database: process.env.LOCAL_DB_NAME || 'lims_local',
 };
 const CLOUD_API_URL = (process.env.CLOUD_API_URL || 'http://localhost:4002').replace(/\/$/, '');
-const SYNC_USER = process.env.SYNC_USER || 'demo demo';
-const SYNC_PASSWORD = process.env.SYNC_PASSWORD || 'demo123';
+const SYNC_USER = process.env.SYNC_USER || 'admin';
+const SYNC_PASSWORD = process.env.SYNC_PASSWORD || 'admin';
 const BATCH_SIZE = parseInt(process.env.SYNC_BATCH_SIZE || '200', 10);
 
 // Full-row reads for one outbox record. Natural keys are attached so the

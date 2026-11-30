@@ -34,7 +34,7 @@ export default function Backup() {
     setBusy(true); setError(''); setToast('');
     try {
       const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      await downloadFile('/backup/download', `tayyahlab-backup-${stamp}.sql`);
+      await downloadFile('/backup/download', `labpro-backup-${stamp}.sql`);
       setToast('Backup downloaded successfully.');
       await loadAudit();
     } catch (err) {
@@ -78,7 +78,7 @@ export default function Backup() {
         <h3>Restore</h3>
         <p className="muted">
           Restore replaces the current database with the contents of the uploaded .sql file.
-          The file is validated first (only TayyahLab Pro tables; DROP DATABASE, GRANT and
+          The file is validated first (only LabPro tables; DROP DATABASE, GRANT and
           similar statements are rejected). This cannot be undone — make a backup first.
         </p>
         <label>Backup file (.sql)

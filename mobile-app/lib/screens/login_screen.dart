@@ -122,7 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   controller: _useridController,
                   decoration: InputDecoration(
                     labelText: isPatient ? 'Patient Number' : 'User ID',
-                    hintText: isPatient ? 'e.g. 4055935' : 'e.g. demo demo',
+                    hintText: isPatient ? 'e.g. 4055935' : 'e.g. admin',
                     border: const OutlineInputBorder(),
                     prefixIcon: const Icon(Icons.person),
                   ),
@@ -203,7 +203,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Lab demo login: demo demo / demo123 (Admin)\n'
+                  'Lab login: admin / admin (Admin)\n'
                   'Reception login: demo1122 / demo123',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.grey, fontSize: 12),

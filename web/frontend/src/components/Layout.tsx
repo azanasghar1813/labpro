@@ -86,7 +86,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="app-shell">
       {!collapsed && (
         <aside className="sidebar">
-          <div className="brand">TayyahLab Pro</div>
+          <div className="brand">LabPro</div>
           <nav>
             {visibleMenu.map((item) => (
               <NavLink key={item.to} to={item.to} className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
@@ -104,7 +104,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <div className="main">
         <header className="topbar">
           <button className="icon-btn" onClick={() => setCollapsed((c) => !c)} aria-label="Toggle menu">☰</button>
-          <span className="topbar-title">TayyahLab Pro</span>
+          <span className="topbar-title">LabPro</span>
           <form className="quick-search" onSubmit={runQuickSearch}>
             <input
               value={query}
