@@ -10,6 +10,7 @@ export default function Login() {
   const [type, setType] = useState<LoginType>('Lab');
   const [userid, setUserid] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { login, user } = useAuth();
@@ -94,14 +95,29 @@ export default function Login() {
           </label>
           <label>
             {isPatient ? 'Patient Password' : 'Password'}
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={isPatient ? 'Enter patient password' : 'Enter password'}
-              autoComplete="current-password"
-              required
-            />
+            <div className="login-password-wrap">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={isPatient ? 'Enter patient password' : 'Enter password'}
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                className={showPassword ? 'login-pw-toggle is-visible' : 'login-pw-toggle'}
+                onClick={() => setShowPassword((s) => !s)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path className="eye-outline" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle className="eye-pupil" cx="12" cy="12" r="3" />
+                  <line className="eye-slash" x1="3" y1="3" x2="21" y2="21" />
+                </svg>
+              </button>
+            </div>
           </label>
           {error && (
             <div className="login-error" role="alert">

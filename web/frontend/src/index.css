@@ -120,6 +120,56 @@ a { color: #0b5fff; }
   border-color: #0b5fff;
   box-shadow: 0 0 0 3px rgba(11, 95, 255, 0.15);
 }
+.login-password-wrap {
+  position: relative;
+  margin-top: 0.35rem;
+}
+.login-password-wrap input {
+  margin-top: 0;
+  padding-right: 2.75rem;
+}
+.login-pw-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.45rem;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, transform 0.15s ease;
+}
+.login-pw-toggle:hover {
+  color: #0b5fff;
+  background: rgba(11, 95, 255, 0.08);
+}
+.login-pw-toggle:active {
+  transform: translateY(-50%) scale(0.9);
+}
+.login-pw-toggle .eye-pupil {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  transform-origin: 12px 12px;
+}
+.login-pw-toggle .eye-slash {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  transition: stroke-dashoffset 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.login-pw-toggle.is-visible {
+  color: #0b5fff;
+}
+.login-pw-toggle.is-visible .eye-pupil {
+  transform: scale(0.75);
+}
+.login-pw-toggle.is-visible .eye-slash {
+  stroke-dashoffset: 0;
+}
 .login-error {
   display: flex;
   align-items: center;
