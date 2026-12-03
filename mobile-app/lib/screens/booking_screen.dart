@@ -484,39 +484,42 @@ class _BookingScreenState extends State<BookingScreen> {
                   if (_lookups != null) ...[
                     DropdownButtonFormField<int>(
                       initialValue: _collectionPointId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Collection Point (optional)',
                         border: OutlineInputBorder(),
                       ),
                       items: _lookups!.collectionPoints
                           .map((c) => DropdownMenuItem(
-                              value: c.id, child: Text(c.name),),)
+                              value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis),),)
                           .toList(),
                       onChanged: (v) => setState(() => _collectionPointId = v),
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       initialValue: _panelId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Panel (optional)',
                         border: OutlineInputBorder(),
                       ),
                       items: _lookups!.panels
                           .map((p) => DropdownMenuItem(
-                              value: p.id, child: Text(p.name),),)
+                              value: p.id, child: Text(p.name, overflow: TextOverflow.ellipsis),),)
                           .toList(),
                       onChanged: (v) => setState(() => _panelId = v),
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       initialValue: _consultantId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Consultant (optional)',
                         border: OutlineInputBorder(),
                       ),
                       items: _lookups!.consultants
                           .map((c) => DropdownMenuItem(
-                              value: c.id, child: Text(c.name),),)
+                              value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis),),)
                           .toList(),
                       onChanged: (v) => setState(() => _consultantId = v),
                     ),
@@ -575,13 +578,14 @@ class _BookingScreenState extends State<BookingScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           initialValue: _paymentMode,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Payment Mode',
                             border: OutlineInputBorder(),
                           ),
                           items: ApiConfig.paymentModes
                               .map((m) =>
-                                  DropdownMenuItem(value: m, child: Text(m)),)
+                                  DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis)),)
                               .toList(),
                           onChanged: (v) {
                             if (v != null) {

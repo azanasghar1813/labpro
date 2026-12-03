@@ -68,11 +68,20 @@ export default function PanelAuthorization() {
 
   async function authorizeAll() {
     if (!panelId) return;
+    const mapped = rows.map((r) => ({
+      testId: r.id,
+      price: prices[r.id] === undefined || prices[r.id] === '' ? r.price : Number(prices[r.id]),
+    }));
+    const badPrice = mapped.find((m) => !Number.isFinite(m.price) || m.price < 0);
+    if (badPrice) {
+      setError('All panel prices must be 0 or more.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const d = await api.post<{ message: string; count: number }>('/panel-authorization/authorize-all', {
         panelId: Number(panelId), q,
-        prices: rows.map((r) => ({ testId: r.id, price: prices[r.id] === undefined || prices[r.id] === '' ? r.price : Number(prices[r.id]) })),
+        prices: mapped,
       });
       setToast(d.message);
       await load();

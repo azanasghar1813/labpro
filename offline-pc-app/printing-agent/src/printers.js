@@ -40,7 +40,14 @@ async function listPrinters() {
 // Send a PDF file to a system printer. Returns {ok, error}.
 async function printFile(filePath, { printer, copies }) {
   if (process.platform === 'win32') {
-    return { ok: false, error: 'No system printer command is available on this machine.' };
+    const safePath = String(filePath).replace(/'/g, "''");
+    const safePrinter = printer ? String(printer).replace(/'/g, "''") : '';
+    const count = Math.max(1, Math.min(20, Number(copies) || 1));
+    const psCmd = safePrinter
+      ? `for ($i=0; $i -lt ${count}; $i++) { Start-Process -FilePath '${safePath}' -Verb PrintTo -ArgumentList '${safePrinter}' -WindowStyle Hidden -Wait }`
+      : `for ($i=0; $i -lt ${count}; $i++) { Start-Process -FilePath '${safePath}' -Verb Print -WindowStyle Hidden -Wait }`;
+    const r = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', psCmd], 20000);
+    return r.ok ? { ok: true } : { ok: false, error: r.error || 'Windows print command failed' };
   }
   const args = [];
   if (printer) args.push('-d', printer);

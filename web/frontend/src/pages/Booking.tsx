@@ -6,7 +6,7 @@
 // POS ID, barcode, Qty, Print lab copy, WhatsApp number, and the
 // WhatsApp-agent warning when the agent is not detected).
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { Barcode, money } from '../clinical';
 import { useLookups } from '../components/CaseFilters';
@@ -124,19 +124,28 @@ export default function Booking() {
       .get<{
         case_id: string; full_name: string; phone: string; whatsapp_no: string; age: number;
         age_unit: string; gender: string; collection_point_id: number; panel_id: number;
-        consultant_id: number; due_at: string; discount_percent: number; paid: number;
+        consultant_id: number; due_at: string; discount_percent: number; discount_amount?: number; paid: number;
         discount_reason: string; cnic: string; email: string; address: string; ref_by: string;
         home_sample_collection: number; home_sample_address: string; remarks: string;
         send_slip_on_whatsapp: number; print_lab_copy: number; passport: string; flight: string;
         ward: string; tests: { test_id: number; test_name: string; charges: number; is_urgent: number }[];
-      }>(`/cases/${editCaseId}`)
+      }>(`/cases/${encodeURIComponent(editCaseId)}`)
       .then((c) => {
         setPatientName(c.full_name); setPhone(c.phone || ''); setWhatsappNo(c.whatsapp_no || '');
         setAge(String(c.age ?? '')); setAgeUnit(c.age_unit || 'Y'); setGender(c.gender || 'Male');
         setCollectionPointId(String(c.collection_point_id || '')); setPanelId(String(c.panel_id || ''));
         setConsultantId(String(c.consultant_id || ''));
-        if (c.due_at) setDueAt(new Date(c.due_at).toISOString().slice(0, 16));
-        setDiscountPercent(Number(c.discount_percent || 0));
+        if (c.due_at) {
+          const d = new Date(c.due_at);
+          if (!Number.isNaN(d.getTime())) {
+            const pad = (n: number) => String(n).padStart(2, '0');
+            setDueAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
+          }
+        }
+        const editTotal = c.tests.reduce((acc, t) => acc + Number(t.charges), 0);
+        const editPct = Number(c.discount_percent || 0);
+        setDiscountPercent(editPct);
+        setDiscountAmount(c.discount_amount !== undefined ? Number(c.discount_amount) : Math.round(((editTotal * editPct) / 100) * 100) / 100);
         setPaid(Number(c.paid || 0)); setDiscountReason(c.discount_reason || '');
         setCnic(c.cnic || ''); setEmail(c.email || ''); setAddress(c.address || '');
         setRefBy(c.ref_by || ''); setHomeSample(c.home_sample_collection === 1);
@@ -151,7 +160,7 @@ export default function Booking() {
 
   // Live test search ("Advance Search For Test").
   useEffect(() => {
-    if (testQuery.trim().length < 1) { setTestResults([]); return; }
+    if (testQuery.trim().length < 1) { setTestResults([]); setPackageResults([]); return; }
     const t = setTimeout(() => {
       api
         .get<{ tests: { id: number; name: string; price: number; pattern: string }[]; packages?: { id: number; name: string; totalPrice: number; tests: { id: number; name: string; price: number }[] }[] }>(`/tests/search?q=${encodeURIComponent(testQuery.trim())}`)
@@ -242,13 +251,19 @@ export default function Booking() {
     if (paid > net) errs.push('Paid amount cannot be more than the Net Bill.');
     if (errs.length > 0) { setErrors(errs); return; }
     setBusy(true);
+    const parsedDue = dueAt ? new Date(dueAt) : null;
+    if (dueAt && (!parsedDue || Number.isNaN(parsedDue.getTime()))) {
+      setErrors(['Due Date & Time is invalid.']);
+      setBusy(false);
+      return;
+    }
     const body = {
       patientName: patientName.trim(), phone: phone.trim(), whatsappNo: whatsappNo.trim() || undefined,
       age: Number(age), ageUnit, gender,
       collectionPointId: collectionPointId ? Number(collectionPointId) : undefined,
       panelId: panelId ? Number(panelId) : undefined,
       consultantId: consultantId ? Number(consultantId) : undefined,
-      dueAt: new Date(dueAt).toISOString(),
+      dueAt: parsedDue ? parsedDue.toISOString() : undefined,
       tests: selected.map((t) => ({ testId: t.testId, isUrgent: t.isUrgent })),
       discountPercent, paid, paymentMode, discountReason: discountReason.trim() || undefined,
       cnic: cnic.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined,
@@ -260,7 +275,7 @@ export default function Booking() {
     };
     try {
       const res = editCaseId
-        ? await api.put<{ caseId: string; total: number; discountAmount: number; net: number; paid: number; balance: number }>(`/cases/${editCaseId}`, body)
+        ? await api.put<{ caseId: string; total: number; discountAmount: number; net: number; paid: number; balance: number }>(`/cases/${encodeURIComponent(editCaseId)}`, body)
         : await api.post<SavedCase>('/cases', body);
       setToast('Patient saved successfully.');
       if (!editCaseId) {
@@ -501,7 +516,7 @@ export default function Booking() {
             </dl>
             <Barcode value={saved.caseId} />
             {whatsappAgent === false && (
-              <p className="warning">WhatsApp agent is not installed. <a href="/home">How to install?</a></p>
+              <p className="warning">WhatsApp agent is not installed. <Link to="/home">How to install?</Link></p>
             )}
             {whatsappAgent === true && <p className="ok">WhatsApp agent detected — the slip can be sent on WhatsApp.</p>}
             <div className="form-actions">

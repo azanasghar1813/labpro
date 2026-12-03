@@ -87,21 +87,29 @@ if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => { void trySwitchToLocalAgent(); });
 }
 
+let envPromise: Promise<void> | null = null;
+
 export async function loadEnv(): Promise<void> {
   if (envLoaded) return;
-  try {
-    const res = await fetch(`${activeBase}/api/v3/Auth/env-url`);
-    if (!res.ok) throw new Error('Could not reach the API server. Is the backend running?');
-    const env = await res.json();
-    if (typeof env.apiUrl === 'string' && env.apiUrl) {
-      apiUrl = env.apiUrl.endsWith('/') ? env.apiUrl : `${env.apiUrl}/`;
+  if (envPromise) return envPromise;
+  envPromise = (async () => {
+    try {
+      const res = await fetch(`${activeBase}/api/v3/Auth/env-url`);
+      if (!res.ok) throw new Error('Could not reach the API server. Is the backend running?');
+      const env = await res.json();
+      if (typeof env.apiUrl === 'string' && env.apiUrl) {
+        apiUrl = env.apiUrl.endsWith('/') ? env.apiUrl : `${env.apiUrl}/`;
+      }
+      envLoaded = true;
+      if (activeBase === API_BASE) setConnectionMode('online');
+    } catch (err) {
+      if (activeBase === API_BASE && await trySwitchToLocalAgent()) return;
+      throw err;
+    } finally {
+      envPromise = null;
     }
-    envLoaded = true;
-    if (activeBase === API_BASE) setConnectionMode('online');
-  } catch (err) {
-    if (activeBase === API_BASE && await trySwitchToLocalAgent()) return;
-    throw err;
-  }
+  })();
+  return envPromise;
 }
 
 async function fetchWithFailover(path: string, init?: RequestInit): Promise<Response> {
@@ -146,6 +154,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
   }
   if (res.status === 403) {
+    const data = await res.json().catch(() => ({}));
+    if (typeof window !== 'undefined') window.location.assign('/forbidden');
+    throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
+  }
+  if (res.status === 403) {
     window.location.assign('/forbidden');
     throw new ApiError(403, 'You do not have permission to do that.');
   }
@@ -167,7 +180,13 @@ export async function downloadFile(path: string, filename: string): Promise<void
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
   }
   if (res.status === 403) {
+    const data = await res.json().catch(() => ({}));
+    if (typeof window !== 'undefined') window.location.assign('/forbidden');
+    throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
+  }
+  if (res.status === 403) {
     const body = await res.json().catch(() => ({}));
+    if (typeof window !== 'undefined') window.location.assign('/forbidden');
     throw new ApiError(403, (body as { message?: string }).message || 'You do not have permission to do that.');
   }
   if (!res.ok) {
@@ -194,6 +213,11 @@ export async function downloadPost(path: string, body: unknown, filename: string
   if (res.status === 401) {
     logoutEverywhere();
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
+  }
+  if (res.status === 403) {
+    const data = await res.json().catch(() => ({}));
+    if (typeof window !== 'undefined') window.location.assign('/forbidden');
+    throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -229,6 +253,11 @@ export async function uploadFile<T>(path: string, form: FormData): Promise<T> {
   if (res.status === 401) {
     logoutEverywhere();
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
+  }
+  if (res.status === 403) {
+    const data = await res.json().catch(() => ({}));
+    if (typeof window !== 'undefined') window.location.assign('/forbidden');
+    throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
   }
   if (res.status === 403) {
     window.location.assign('/forbidden');

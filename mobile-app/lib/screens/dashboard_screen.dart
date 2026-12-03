@@ -42,7 +42,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     try {
       final summary = await widget.api.dashboardSummary();
-      final agents = await widget.api.agentStatus();
+      AgentStatusResponse? agents;
+      try {
+        agents = await widget.api.agentStatus();
+      } catch (_) {
+        agents = null;
+      }
       if (!mounted) return;
       setState(() {
         _summary = summary;
@@ -103,7 +108,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
-            childAspectRatio: 1.6,
+            childAspectRatio: 1.4,
             children: [
               _CounterCard(
                 label: "Today's Patients",
@@ -233,7 +238,12 @@ class _CounterCard extends StatelessWidget {
             Text('$value',
                 style:
                     const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),),
-            Text(label, style: const TextStyle(color: Colors.grey)),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.grey),
+            ),
           ],
         ),
       ),

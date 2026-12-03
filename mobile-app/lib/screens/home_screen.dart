@@ -37,11 +37,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _Tab('Dashboard', Icons.dashboard, DashboardScreen(api: widget.api)),
       _Tab('Search', Icons.search, SearchScreen(api: widget.api)),
     ];
-    if (user == null || user.canBook) {
+    if (user != null && user.canBook) {
       tabs.add(_Tab(
           'New Booking', Icons.add_circle, BookingScreen(api: widget.api),),);
     }
-    if (user == null || user.canEnterResults) {
+    if (user != null && user.canEnterResults) {
       tabs.add(_Tab('Results', Icons.science, ResultsScreen(api: widget.api)));
     }
     return tabs;

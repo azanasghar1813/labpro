@@ -44,17 +44,12 @@ export default function Search() {
     }
   }, []);
 
-  // Quick Search from the top bar: filter to the matching row.
+  // Quick Search from the top bar: filter to the matching row, or load all on mount.
   useEffect(() => {
     const quick = searchParams.get('quick');
     if (quick) {
-      const f = { ...EMPTY_FILTERS, quick };
-      setFilters(f);
-      void load(f);
-    } else {
-      void load(EMPTY_FILTERS);
+      setFilters({ ...EMPTY_FILTERS, quick });
     }
-    // Only run when the quick param changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams.get('quick')]);
 

@@ -38,23 +38,29 @@ async function loginLab(userid, password) {
     [userid],
   );
   if (rows.length === 0) return null;
-  const op = rows[0];
-  if (!op.allow_login) return { disabled: true };
-  const ok = await bcrypt.compare(password, op.password_hash);
-  if (!ok) return null;
-  const [permRows] = await pool.query(
-    `SELECT p.name FROM operator_permissions op
-     JOIN permissions p ON p.id = op.permission_id WHERE op.operator_id = ?`,
-    [op.id],
-  );
-  return {
-    kind: 'operator',
-    id: op.id,
-    userid: op.name,
-    role: op.role,
-    labId: op.lab_id,
-    permissions: permRows.map((r) => r.name),
-  };
+  let disabledMatch = false;
+  for (const op of rows) {
+    if (!op.allow_login) {
+      disabledMatch = true;
+      continue;
+    }
+    const ok = await bcrypt.compare(password, op.password_hash);
+    if (!ok) continue;
+    const [permRows] = await pool.query(
+      `SELECT p.name FROM operator_permissions op
+       JOIN permissions p ON p.id = op.permission_id WHERE op.operator_id = ?`,
+      [op.id],
+    );
+    return {
+      kind: 'operator',
+      id: op.id,
+      userid: op.name,
+      role: op.role,
+      labId: op.lab_id,
+      permissions: permRows.map((r) => r.name),
+    };
+  }
+  return disabledMatch ? { disabled: true } : null;
 }
 
 // Patient login = the online-report login (Patient Number + Password).

@@ -8,7 +8,7 @@
 // Print, WhatsApp, Save PDF, Close — with the same agent behaviour as
 // the slip. Save PDF works with no agent running (server-side PDF).
 import { useEffect, useState } from 'react';
-import { ApiError, api, API_BASE, downloadFile } from '../api';
+import { ApiError, api, downloadFile, getActiveApiBase } from '../api';
 import { Barcode, flagLabel, fmtDateTime, rangeText, type ReportData } from '../clinical';
 import { WhatsAppBox, printCase } from './AgentActions';
 
@@ -41,8 +41,8 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
 
   async function doSavePdf() {
     if (data?.printBlockedReason) { showResult(data.printBlockedReason, true); return; }
-    setBusy(true); setNotice('');
     if (!data) return;
+    setBusy(true); setNotice('');
     try {
       const sh = data.lab.showHeader === false ? 0 : 1;
       const sf = data.lab.showFooter === false ? 0 : 1;
@@ -76,7 +76,7 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
             </div>
             {data.lab.showHeader !== false && (
               <div className="slip-header">
-                {data.lab.logoUrl && <img src={data.lab.logoUrl.startsWith('http') ? data.lab.logoUrl : `${API_BASE}${data.lab.logoUrl}`} alt="Lab logo" style={{ maxHeight: 60 }} />}
+                {data.lab.logoUrl && <img src={data.lab.logoUrl.startsWith('http') ? data.lab.logoUrl : `${getActiveApiBase()}${data.lab.logoUrl}`} alt="Lab logo" style={{ maxHeight: 60 }} />}
                 <h3>{data.lab.name}</h3>
                 {data.lab.slogan && <p className="muted">{data.lab.slogan}</p>}
                 {data.lab.showContactInfo !== false && (
@@ -130,7 +130,7 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
                   {data.signatures.map((s) => (
                     <div key={s.id} className="signature-block">
                       {s.signatureImageUrl && (
-                        <img src={s.signatureImageUrl.startsWith('http') ? s.signatureImageUrl : `${API_BASE}${s.signatureImageUrl}`} alt={`Signature of ${s.doctorName}`} style={{ maxHeight: 36, maxWidth: 120 }} />
+                        <img src={s.signatureImageUrl.startsWith('http') ? s.signatureImageUrl : `${getActiveApiBase()}${s.signatureImageUrl}`} alt={`Signature of ${s.doctorName}`} style={{ maxHeight: 36, maxWidth: 120 }} />
                       )}
                       <strong>{s.doctorName}</strong>
                       {s.qualifications && <div className="muted small">{s.qualifications}</div>}

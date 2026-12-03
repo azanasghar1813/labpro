@@ -36,14 +36,15 @@ router.get('/search/quick', requirePermission('Search'), async (req, res, next) 
     const q = String(req.query.q || '').trim();
     if (q.length < 2) return res.json({ results: [] });
     const like = `%${q}%`;
+    const labId = req.user.lab_id;
     const [rows] = await pool.query(
       `SELECT p.id AS patient_id, p.mrn, p.full_name, p.phone,
               c.id AS case_db_id, c.case_id, c.status, c.total, c.balance, c.created_at
-       FROM patients p
-       LEFT JOIN cases c ON c.patient_id = p.id
-       WHERE p.full_name LIKE ? OR p.phone LIKE ? OR p.mrn LIKE ? OR c.case_id LIKE ?
+       FROM cases c
+       JOIN patients p ON p.id = c.patient_id
+       WHERE c.lab_id = ? AND (p.full_name LIKE ? OR p.phone LIKE ? OR p.mrn LIKE ? OR c.case_id LIKE ?)
        ORDER BY c.created_at DESC LIMIT 20`,
-      [like, like, like, like],
+      [labId, like, like, like, like],
     );
     return res.json({ results: rows });
   } catch (err) {
@@ -71,23 +72,28 @@ router.get('/patient/cases', async (req, res, next) => {
 // samples = case tests. All 0 in Phase 0.
 router.get('/dashboard/summary', requirePermission('Dashboard'), async (req, res, next) => {
   try {
-    const [[patients]] = await pool.query('SELECT COUNT(DISTINCT patient_id) AS total FROM cases');
+    const labId = req.user.lab_id;
+    const [[patients]] = await pool.query('SELECT COUNT(DISTINCT patient_id) AS total FROM cases WHERE lab_id = ?', [labId]);
     const [[todayPatients]] = await pool.query(
-      'SELECT COUNT(DISTINCT patient_id) AS total FROM cases WHERE DATE(created_at) = CURDATE()',
+      'SELECT COUNT(DISTINCT patient_id) AS total FROM cases WHERE lab_id = ? AND DATE(created_at) = CURDATE()',
+      [labId],
     );
     const [[todaySamples]] = await pool.query(
       `SELECT COUNT(*) AS total FROM case_tests ct
-       JOIN cases c ON c.id = ct.case_id WHERE DATE(c.created_at) = CURDATE()`,
+       JOIN cases c ON c.id = ct.case_id WHERE c.lab_id = ? AND DATE(c.created_at) = CURDATE()`,
+      [labId],
     );
     const [[completed]] = await pool.query(
       `SELECT COUNT(*) AS total FROM case_tests ct
        JOIN cases c ON c.id = ct.case_id
-       WHERE DATE(c.created_at) = CURDATE() AND ct.status IN ('READY','VERIFIED','PRINTED')`,
+       WHERE c.lab_id = ? AND DATE(c.created_at) = CURDATE() AND ct.status IN ('READY','VERIFIED','PRINTED')`,
+      [labId],
     );
     const [[pending]] = await pool.query(
       `SELECT COUNT(*) AS total FROM case_tests ct
        JOIN cases c ON c.id = ct.case_id
-       WHERE DATE(c.created_at) = CURDATE() AND ct.status = 'PENDING'`,
+       WHERE c.lab_id = ? AND DATE(c.created_at) = CURDATE() AND ct.status = 'PENDING'`,
+      [labId],
     );
     res.json({
       totalPatientsServed: patients.total,

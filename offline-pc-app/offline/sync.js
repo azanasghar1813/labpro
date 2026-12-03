@@ -76,8 +76,18 @@ async function readRow(conn, entity, id) {
   return row;
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function cloudLogin() {
-  const res = await fetch(`${CLOUD_API_URL}/api/v3/Auth/login`, {
+  const res = await fetchWithTimeout(`${CLOUD_API_URL}/api/v3/Auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ userid: SYNC_USER, password: SYNC_PASSWORD, labname: 'Tayyah Medical Store', machineName: 'offline-sync', loginType: 'Lab' }),
@@ -89,7 +99,7 @@ async function cloudLogin() {
 }
 
 async function pushBatch(token, records) {
-  const res = await fetch(`${CLOUD_API_URL}/api/v2/sync/push`, {
+  const res = await fetchWithTimeout(`${CLOUD_API_URL}/api/v2/sync/push`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ records }),
@@ -101,7 +111,7 @@ async function pushBatch(token, records) {
 
 async function pullReference(token, since) {
   const url = `${CLOUD_API_URL}/api/v2/sync/pull${since ? `?since=${encodeURIComponent(since)}` : ''}`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${token}` } });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Sync pull failed (HTTP ${res.status}): ${body.message || 'unknown error'}`);
   return body;
@@ -260,9 +270,9 @@ async function main() {
     const token = await cloudLogin();
     console.log('Cloud login OK.');
 
-    // 1-4. Push unsynced outbox rows in order.
+    // 1-4. Push unsynced outbox rows in order (skip permanently stuck rows >= 10 attempts).
     const [rows] = await conn.query(
-      'SELECT * FROM sync_outbox WHERE synced_at IS NULL ORDER BY created_at, id LIMIT ?', [BATCH_SIZE]);
+      'SELECT * FROM sync_outbox WHERE synced_at IS NULL AND attempts < 10 ORDER BY created_at, id LIMIT ?', [BATCH_SIZE]);
     console.log(`Outbox: ${rows.length} unsynced record(s).`);
     const records = [];
     for (const row of rows) {
@@ -276,9 +286,10 @@ async function main() {
     let pushed = { applied: 0, conflicts: 0, errors: 0 };
     if (records.length > 0) {
       const out = await pushBatch(token, records);
+      const resultsList = Array.isArray(out?.results) ? out.results : [];
       for (let i = 0; i < records.length; i++) {
         const rec = records[i];
-        const r = out.results[i];
+        const r = resultsList[i];
         if (!r) continue;
         if (r.status === 'applied') {
           pushed.applied += 1;

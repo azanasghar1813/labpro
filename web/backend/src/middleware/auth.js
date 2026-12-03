@@ -9,8 +9,13 @@ async function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'Unauthorized', message: 'Missing auth token. Please sign in.' });
+  let payload;
   try {
-    const payload = jwt.verify(token, config.jwt.secret);
+    payload = jwt.verify(token, config.jwt.secret);
+  } catch {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Session expired or invalid. Please sign in again.' });
+  }
+  try {
     if (payload.patientId) {
       // Patient (online-report) login: identity comes from the patients table.
       const [rows] = await pool.query(
@@ -28,22 +33,26 @@ async function authenticate(req, res, next) {
     if (rows.length === 0) return res.status(401).json({ error: 'Unauthorized', message: 'Account is disabled or no longer exists.' });
     req.user = { ...rows[0], kind: 'operator', loginType: payload.loginType || 'Lab' };
     return next();
-  } catch {
-    return res.status(401).json({ error: 'Unauthorized', message: 'Session expired or invalid. Please sign in again.' });
+  } catch (err) {
+    return next(err);
   }
 }
 
 // Load the caller's permission names onto req.user.permissions.
 async function loadPermissions(req, res, next) {
-  if (req.user.kind === 'patient') return next(); // patients have no operator permissions
-  const [rows] = await pool.query(
-    `SELECT p.name FROM operator_permissions op
-     JOIN permissions p ON p.id = op.permission_id
-     WHERE op.operator_id = ?`,
-    [req.user.id],
-  );
-  req.user.permissions = rows.map((r) => r.name);
-  return next();
+  try {
+    if (req.user.kind === 'patient') return next(); // patients have no operator permissions
+    const [rows] = await pool.query(
+      `SELECT p.name FROM operator_permissions op
+       JOIN permissions p ON p.id = op.permission_id
+       WHERE op.operator_id = ?`,
+      [req.user.id],
+    );
+    req.user.permissions = rows.map((r) => r.name);
+    return next();
+  } catch (err) {
+    return next(err);
+  }
 }
 
 // Route guard: the caller must hold the named permission (exact §3.16 names).

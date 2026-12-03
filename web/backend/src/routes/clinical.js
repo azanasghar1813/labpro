@@ -125,6 +125,7 @@ async function isAwaitingVerification(conn, caseDbId) {
 async function listCases(filters) {
   const where = ['1 = 1'];
   const params = [];
+  if (filters.labId) { where.push('c.lab_id = ?'); params.push(filters.labId); }
   if (filters.quick) {
     const like = `%${filters.quick}%`;
     where.push('(p.full_name LIKE ? OR p.phone LIKE ? OR p.whatsapp_no LIKE ? OR c.case_id LIKE ?)');
@@ -186,8 +187,9 @@ async function listCases(filters) {
   return rows.map((r) => ({ ...r, tests: byCase.get(r.id) || [] }));
 }
 
-function parseListFilters(q) {
+function parseListFilters(q, labId) {
   return {
+    labId,
     quick: (q.quick || '').trim() || undefined,
     name: (q.name || '').trim() || undefined,
     phone: (q.phone || '').trim() || undefined,
@@ -542,7 +544,7 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
 // Search list (§3.3) — all filters, plus the tests of each case.
 router.get('/cases', requirePermission('Search'), async (req, res, next) => {
   try {
-    const cases = await listCases(parseListFilters(req.query));
+    const cases = await listCases(parseListFilters(req.query, req.user.lab_id));
     res.json({ total: cases.length, cases });
   } catch (err) { next(err); }
 });
@@ -553,8 +555,8 @@ router.get('/cases/:id', requirePermission('Search'), async (req, res, next) => 
     const [rows] = await pool.query(
       `SELECT c.*, p.full_name, p.phone, p.whatsapp_no, p.age, p.age_unit, p.gender,
               p.cnic, p.email, p.address, p.passport, p.flight, p.ward, p.mrn, p.patient_number
-       FROM cases c JOIN patients p ON p.id = c.patient_id WHERE c.id = ? OR c.case_id = ?`,
-      [req.params.id, req.params.id],
+       FROM cases c JOIN patients p ON p.id = c.patient_id WHERE (c.id = ? OR c.case_id = ?) AND c.lab_id = ?`,
+      [req.params.id, req.params.id, req.user.lab_id],
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
     const c = rows[0];
@@ -582,11 +584,29 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     if (errors.length > 0) return bad(res, errors.join(' '));
     await conn.beginTransaction();
     const [[c]] = await conn.query(
-      'SELECT c.id, c.case_id, c.patient_id, c.lab_id, c.status, c.due_paid, p.mrn FROM cases c JOIN patients p ON p.id = c.patient_id WHERE c.id = ? OR c.case_id = ?',
-      [req.params.id, req.params.id],
+      'SELECT c.id, c.case_id, c.patient_id, c.lab_id, c.status, c.due_paid, p.mrn FROM cases c JOIN patients p ON p.id = c.patient_id WHERE (c.id = ? OR c.case_id = ?) AND c.lab_id = ?',
+      [req.params.id, req.params.id, req.user.lab_id],
     );
     if (!c) { await conn.rollback(); return res.status(404).json({ error: 'Not Found', message: 'Case not found.' }); }
     if (c.status === 'CANCELLED') { await conn.rollback(); return bad(res, 'A cancelled case cannot be edited.'); }
+
+    const dueAt = b.dueAt ? new Date(b.dueAt) : null;
+    if (dueAt && Number.isNaN(dueAt.getTime())) {
+      await conn.rollback();
+      return bad(res, 'Due Date is invalid.');
+    }
+
+    async function belongs(table, id) {
+      if (!id) return true;
+      const [[row]] = await conn.query(`SELECT id FROM ${table} WHERE id = ? AND lab_id = ?`, [id, c.lab_id]);
+      return !!row;
+    }
+    if (!(await belongs('collection_points', b.collectionPointId))
+      || !(await belongs('panels', b.panelId))
+      || !(await belongs('consultants', b.consultantId))) {
+      await conn.rollback();
+      return bad(res, 'Collection Point, Panel or Consultant does not belong to this lab.');
+    }
 
     const testIds = [...new Set(b.tests.map((t) => Number(t.testId)).filter(Boolean))];
     const [catalog] = await conn.query(`SELECT id, price FROM tests WHERE id IN (${testIds.map(() => '?').join(',')}) AND is_active = 1`, testIds);
@@ -613,7 +633,7 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
          paid = ?, balance = ?, home_sample_collection = ?, home_sample_address = ?, remarks = ?,
          send_slip_on_whatsapp = ?, print_lab_copy = ?, ref_by = ? WHERE id = ?`,
       [b.collectionPointId || null, b.panelId || null, b.consultantId || null,
-       b.dueAt ? new Date(b.dueAt) : null, billing.total, billing.discountPercent, billing.discountAmount,
+       dueAt, billing.total, billing.discountPercent, billing.discountAmount,
        b.discountReason || null, billing.net, billing.paid, round2(billing.net - billing.paid - Number(c.due_paid || 0)),
        b.homeSampleCollection ? 1 : 0, b.homeSampleAddress || null, b.remarks || null,
        b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null, c.id],
@@ -681,7 +701,7 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
 // Results list = the Search list, gated by Result Entry (§3.5).
 router.get('/results', requirePermission('Result Entry'), async (req, res, next) => {
   try {
-    const cases = await listCases(parseListFilters(req.query));
+    const cases = await listCases(parseListFilters(req.query, req.user.lab_id));
     res.json({ total: cases.length, cases });
   } catch (err) { next(err); }
 });
@@ -699,8 +719,8 @@ router.get('/case-tests/:id/parameters', requirePermission('Result Entry'), asyn
        JOIN tests t ON t.id = ct.test_id
        JOIN cases c ON c.id = ct.case_id
        JOIN patients p ON p.id = c.patient_id
-       WHERE ct.id = ?`,
-      [req.params.id],
+       WHERE ct.id = ? AND c.lab_id = ?`,
+      [req.params.id, req.user.lab_id],
     );
     if (!ct) return res.status(404).json({ error: 'Not Found', message: 'Test not found on this case.' });
     let parameters = [];
@@ -727,10 +747,12 @@ router.get('/case-tests/:id/history', requirePermission('Result Entry'), async (
       `SELECT h.id, h.sub_test_id, st.name AS parameter, h.result_value, h.flag, h.created_at,
               o.name AS entered_by
        FROM case_result_history h
+       JOIN case_tests ct ON ct.id = h.case_test_id
+       JOIN cases c ON c.id = ct.case_id
        LEFT JOIN sub_tests st ON st.id = h.sub_test_id
        LEFT JOIN operators o ON o.id = h.entered_by
-       WHERE h.case_test_id = ? ORDER BY h.created_at DESC, h.id DESC`,
-      [req.params.id],
+       WHERE h.case_test_id = ? AND c.lab_id = ? ORDER BY h.created_at DESC, h.id DESC`,
+      [req.params.id, req.user.lab_id],
     );
     res.json({ history: rows });
   } catch (err) { next(err); }
@@ -750,8 +772,8 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
               t.min_critical, t.max_critical, c.lab_id, p.age, p.gender
        FROM case_tests ct JOIN tests t ON t.id = ct.test_id JOIN cases c ON c.id = ct.case_id
        JOIN patients p ON p.id = c.patient_id
-       WHERE ct.id = ?`,
-      [req.params.id],
+       WHERE ct.id = ? AND c.lab_id = ?`,
+      [req.params.id, req.user.lab_id],
     );
     if (!ct) return res.status(404).json({ error: 'Not Found', message: 'Test not found on this case.' });
 
@@ -774,9 +796,14 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
       }
       const [subs] = await conn.query('SELECT id, ref_min, ref_max, min_critical, max_critical FROM sub_tests WHERE test_id = ?', [ct.test_id]);
       const subById = new Map(subs.map((s) => [s.id, s]));
+      const canVerify = Array.isArray(req.user.permissions) && req.user.permissions.includes('Verification');
       for (const r of b.results) {
         const sub = subById.get(Number(r.subTestId));
         if (!sub) { await conn.rollback(); return bad(res, `Parameter ${r.subTestId} does not belong to this test.`); }
+        if (r.verify && !canVerify) {
+          await conn.rollback();
+          return res.status(403).json({ error: 'Forbidden', message: 'You do not have the "Verification" permission to verify parameters.' });
+        }
         if (r.value === undefined || r.value === null || String(r.value).trim() === '') continue; // blank = not entered
         const flag = computeFlag(r.value, sub.ref_min, sub.ref_max, sub.min_critical, sub.max_critical);
         const [[existingRes]] = await conn.query(
@@ -841,7 +868,7 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
 // With Skip Verification ON this is correctly empty ("No records found").
 router.get('/verify', requirePermission('Verification'), async (req, res, next) => {
   try {
-    const all = await listCases(parseListFilters(req.query));
+    const all = await listCases(parseListFilters(req.query, req.user.lab_id));
     const conn = await pool.getConnection();
     try {
       const waiting = [];
@@ -857,7 +884,7 @@ router.get('/verify', requirePermission('Verification'), async (req, res, next) 
 router.post('/cases/:id/verify', requirePermission('Verification'), async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
-    const [[c]] = await conn.query('SELECT id, status, is_verified FROM cases WHERE id = ? OR case_id = ?', [req.params.id, req.params.id]);
+    const [[c]] = await conn.query('SELECT id, status, is_verified FROM cases WHERE (id = ? OR case_id = ?) AND lab_id = ?', [req.params.id, req.params.id, req.user.lab_id]);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
     await conn.beginTransaction();
     const waiting = await isAwaitingVerification(conn, c.id);
@@ -883,7 +910,7 @@ router.post('/cases/:id/verify', requirePermission('Verification'), async (req, 
 // derived state: all tests resulted, not yet verified.
 router.get('/worklist', requirePermission('WorkList'), async (req, res, next) => {
   try {
-    const filters = parseListFilters(req.query);
+    const filters = parseListFilters(req.query, req.user.lab_id);
     const statusFilter = req.query.status || 'ALL';
     filters.status = 'ALL'; // status is derived below, not a plain column
     const all = await listCases(filters);
@@ -909,9 +936,10 @@ router.get('/worklist', requirePermission('WorkList'), async (req, res, next) =>
 // HIGH / CRITICAL_LOW / CRITICAL_HIGH), with the same filters as Search.
 router.get('/critical', requirePermission('Critical'), async (req, res, next) => {
   try {
-    const filters = parseListFilters(req.query);
+    const filters = parseListFilters(req.query, req.user.lab_id);
     const all = await listCases(filters);
     const ids = new Set(all.map((c) => c.id));
+    if (ids.size === 0) return res.json({ total: 0, rows: [] });
     const [rows] = await pool.query(
       `SELECT r.id AS result_id, r.result_value, r.flag, r.comments, r.created_at AS entered_at,
               st.name AS parameter, st.units, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
@@ -927,8 +955,9 @@ router.get('/critical', requirePermission('Critical'), async (req, res, next) =>
        LEFT JOIN collection_points cp ON cp.id = c.collection_point_id
        LEFT JOIN panels pn ON pn.id = c.panel_id
        LEFT JOIN consultants co ON co.id = c.consultant_id
-       WHERE r.flag <> '' AND r.result_value IS NOT NULL AND r.result_value <> ''
+       WHERE c.lab_id = ? AND r.flag <> '' AND r.result_value IS NOT NULL AND r.result_value <> ''
        ORDER BY r.created_at DESC`,
+      [req.user.lab_id],
     );
     const [single] = await pool.query(
       `SELECT ct.id AS result_id, ct.result_value, ct.flag, ct.result_comments AS comments, ct.updated_at AS entered_at,
@@ -943,8 +972,9 @@ router.get('/critical', requirePermission('Critical'), async (req, res, next) =>
        LEFT JOIN collection_points cp ON cp.id = c.collection_point_id
        LEFT JOIN panels pn ON pn.id = c.panel_id
        LEFT JOIN consultants co ON co.id = c.consultant_id
-       WHERE t.pattern <> 'Collection' AND ct.flag <> '' AND ct.result_value IS NOT NULL
+       WHERE c.lab_id = ? AND t.pattern <> 'Collection' AND ct.flag <> '' AND ct.result_value IS NOT NULL
        ORDER BY ct.updated_at DESC`,
+      [req.user.lab_id],
     );
     const combined = [...rows, ...single]
       .filter((r) => ids.size === 0 ? false : ids.has(r.case_db_id))

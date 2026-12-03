@@ -40,7 +40,7 @@ export default function Phlebotomy() {
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [cpId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function collect(c: PhlebCase) {
     setBusy(true); setError('');

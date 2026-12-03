@@ -31,11 +31,11 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 
 # Read DB_NAME from .env (default lims); strip quotes/spaces.
-DB_NAME=$(grep -E '^DB_NAME=' "$ENV_FILE" | cut -d= -f2- | tr -d ' "')
+DB_NAME=$(grep -E '^DB_NAME=' "$ENV_FILE" | cut -d= -f2- | tr -d ' "' || true)
 DB_NAME="${DB_NAME:-lims}"
 # The app user (lims_app) is normally granted only on `lims.*`; a fresh
 # database name needs its own grant, done here via the root account.
-DB_USER=$(grep -E '^DB_USER=' "$ENV_FILE" | cut -d= -f2- | tr -d ' "')
+DB_USER=$(grep -E '^DB_USER=' "$ENV_FILE" | cut -d= -f2- | tr -d ' "' || true)
 DB_USER="${DB_USER:-lims_app}"
 MYSQL_ROOT="${MYSQL_ROOT:-mysql -u root}"
 

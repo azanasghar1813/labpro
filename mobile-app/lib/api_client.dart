@@ -27,6 +27,7 @@
 // surface as [ApiException] with status 0 and a plain-English message —
 // the UI shows "Cannot reach the server…" instead of crashing.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -94,9 +95,15 @@ class ApiClient {
     try {
       _user = await getMe();
       return true;
-    } on ApiException {
-      await logout();
-      return false;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        await logout();
+        return false;
+      }
+      // Offline / transient network error: keep cached session if we have a user.
+      return _user != null;
+    } catch (_) {
+      return _user != null;
     }
   }
 
@@ -164,6 +171,10 @@ class ApiClient {
           'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',);
     } on HttpException {
       throw ApiException(0, 'Cannot reach the server at $_baseUrl.');
+    } on TimeoutException {
+      throw ApiException(0, 'Request timed out. Please check your connection and try again.');
+    } on http.ClientException {
+      throw ApiException(0, 'Network error while contacting $_baseUrl.');
     }
     if (res.statusCode == 401) {
       await logout();
@@ -175,7 +186,11 @@ class ApiClient {
           'You do not have permission to do that. Sign in with an account that has the required permission.',);
     }
     if (res.statusCode != 200) _throwFor(res);
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    try {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiException(res.statusCode, 'Unexpected response format from server.');
+    }
   }
 
   Future<Map<String, dynamic>> _postJson(
@@ -192,6 +207,10 @@ class ApiClient {
           'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',);
     } on HttpException {
       throw ApiException(0, 'Cannot reach the server at $_baseUrl.');
+    } on TimeoutException {
+      throw ApiException(0, 'Request timed out. Please check your connection and try again.');
+    } on http.ClientException {
+      throw ApiException(0, 'Network error while contacting $_baseUrl.');
     }
     if (res.statusCode == 401) {
       await logout();
@@ -203,7 +222,11 @@ class ApiClient {
           'You do not have permission to do that. Sign in with an account that has the required permission.',);
     }
     if (res.statusCode != 200 && res.statusCode != 201) _throwFor(res);
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    try {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiException(res.statusCode, 'Unexpected response format from server.');
+    }
   }
 
   // ---- auth ---------------------------------------------------------------
@@ -236,14 +259,22 @@ class ApiClient {
           'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',);
     } on HttpException {
       throw ApiException(0, 'Cannot reach the server at $_baseUrl.');
+    } on TimeoutException {
+      throw ApiException(0, 'Login request timed out. Please check your connection.');
+    } on http.ClientException {
+      throw ApiException(0, 'Network error while contacting $_baseUrl.');
     }
     if (res.statusCode != 200) _throwFor(res);
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    _token = body['token'] as String;
-    _user = AuthUser.fromJson((body['user'] as Map).cast<String, dynamic>());
-    await _storage.write(key: _tokenKey, value: _token);
-    await _storage.write(key: _userKey, value: jsonEncode(body['user']));
-    return _user!;
+    try {
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      _token = body['token'] as String;
+      _user = AuthUser.fromJson((body['user'] as Map).cast<String, dynamic>());
+      await _storage.write(key: _tokenKey, value: _token);
+      await _storage.write(key: _userKey, value: jsonEncode(body['user']));
+      return _user!;
+    } catch (_) {
+      throw ApiException(res.statusCode, 'Unexpected login response from server.');
+    }
   }
 
   /// Clears the session (token + saved user) on this device.

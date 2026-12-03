@@ -54,6 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _busy = true;
       _error = null;
     });
+    final prevUrl = widget.api.baseUrl;
     try {
       await widget.api.setBaseUrl(_baseUrlController.text);
       await widget.api.login(
@@ -66,10 +67,14 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(builder: (_) => HomeScreen(api: widget.api)),
       );
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      await widget.api.setBaseUrl(prevUrl);
+      if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      setState(() => _error =
-          'Something went wrong. Please check the API address and try again.',);
+      await widget.api.setBaseUrl(prevUrl);
+      if (mounted) {
+        setState(() => _error =
+            'Something went wrong. Please check the API address and try again.',);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -148,7 +153,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _signIn(),
+                  onFieldSubmitted: (_) { if (!_busy) _signIn(); },
                   validator: (v) =>
                       (v == null || v.isEmpty) ? 'Password is required.' : null,
                 ),
@@ -200,13 +205,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Text('Sign In', style: TextStyle(fontSize: 16)),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Lab login: admin / admin (Admin)\n'
-                  'Reception login: demo1122 / demo123',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
                 ),
               ],
             ),

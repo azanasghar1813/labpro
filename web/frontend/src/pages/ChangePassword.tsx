@@ -1,9 +1,8 @@
 // Change Password (§3.27): Current / New / Confirm, Update Password
 // disabled until all fields are filled; on success the user is signed
 // out (all tabs) and must sign in with the new password.
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ApiError, api, TOKEN_KEY } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, api } from '../api';
 import { useAuth } from '../auth';
 import { PageMessages } from './admin-common';
 
@@ -14,8 +13,12 @@ export default function ChangePassword() {
   const [toast, setToast] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const navigate = useNavigate();
+  const timerRef = useRef<number | null>(null);
   const { logout } = useAuth();
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
 
   const filled = currentPassword !== '' && newPassword !== '' && confirmPassword !== '';
 
@@ -28,12 +31,9 @@ export default function ChangePassword() {
         currentPassword, newPassword, confirmPassword,
       });
       setToast(d.message);
-      // Sign out everywhere: the token is removed, which fires a storage
-      // event in other tabs and sends this tab to /login.
-      setTimeout(() => {
-        localStorage.removeItem(TOKEN_KEY);
+      // Sign out everywhere: logout() clears token + navigates to /login.
+      timerRef.current = window.setTimeout(() => {
         logout();
-        navigate('/login', { replace: true });
       }, 1200);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not change the password.');

@@ -5,7 +5,7 @@
 // {patient_name} {age_gender} {total_bill} {discount} {net_bill}
 // {paid} {balance} {report_link} placeholders.
 import { useEffect, useState } from 'react';
-import { ApiError, api, uploadFile } from '../api';
+import { ApiError, api, getActiveApiBase, uploadFile } from '../api';
 import { Modal, PageMessages } from './admin-common';
 
 interface LabForm {
@@ -23,8 +23,6 @@ interface LabForm {
   printWithBalance: boolean; showBarcode: boolean; defaultPanelId: number | null;
   thermalSlip: boolean; enablePhlebotomy: boolean;
 }
-
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:4000';
 
 const PLACEHOLDERS = '{patient_name} {age_gender} {total_bill} {discount} {net_bill} {paid} {balance} {report_link}';
 
@@ -111,7 +109,7 @@ export default function LabSetting() {
   if (loading) return <div><h2>Lab Setting</h2><p>Loading lab settings…</p></div>;
   if (!form) return <div><h2>Lab Setting</h2><PageMessages toast={toast} error={error || 'Could not load lab settings.'} /></div>;
 
-  const logoSrc = form.logoUrl ? (form.logoUrl.startsWith('http') ? form.logoUrl : `${API_BASE}${form.logoUrl}`) : null;
+  const logoSrc = form.logoUrl ? (form.logoUrl.startsWith('http') ? form.logoUrl : `${getActiveApiBase()}${form.logoUrl}`) : null;
 
   return (
     <div>

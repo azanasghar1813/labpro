@@ -8,7 +8,8 @@ const fs = require('fs');
 const config = require('./config');
 const { createServer } = require('./server');
 const { createProvider } = require('./providers');
-const { checkForUpdate } = require('../../shared/update-check');
+const resourcesUpdateCheck = path.join(process.resourcesPath || '', 'shared', 'update-check.js');
+const { checkForUpdate } = require(fs.existsSync(resourcesUpdateCheck) ? resourcesUpdateCheck : '../../shared/update-check');
 
 const dataDir = app.getPath('userData');
 const updatesDir = path.join(dataDir, 'updates');

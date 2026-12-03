@@ -3,7 +3,7 @@
 // 2 MB), Active toggle, Position In Report (Left/Center/Right), Save
 // Signature button per card. Saved signatures appear on reports.
 import { useEffect, useState } from 'react';
-import { ApiError, api, uploadFile } from '../api';
+import { ApiError, api, getActiveApiBase, uploadFile } from '../api';
 import { PageMessages } from './admin-common';
 
 interface Signature {
@@ -12,10 +12,9 @@ interface Signature {
   signatureImageUrl?: string | null;
 }
 
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:4000';
 function imgSrc(url: string | null | undefined): string | null {
   if (!url) return null;
-  return url.startsWith('http') ? url : `${API_BASE}${url}`;
+  return url.startsWith('http') ? url : `${getActiveApiBase()}${url}`;
 }
 
 export default function SignaturePage() {
@@ -38,7 +37,7 @@ export default function SignaturePage() {
   useEffect(() => { void load(); }, []);
 
   function patch(slot: number, patch: Partial<Signature>) {
-    setCards(cards.map((c) => (c.slotNumber === slot ? { ...c, ...patch } : c)));
+    setCards((prev) => prev.map((c) => (c.slotNumber === slot ? { ...c, ...patch } : c)));
   }
 
   async function saveCard(card: Signature) {

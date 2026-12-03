@@ -224,7 +224,7 @@ export default function ResultEntryModal({
                     <td>{p.name}</td>
                     <td>
                       <input className="result-input" value={row.value} onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], value: e.target.value } }))} placeholder="Result" aria-label={`Result ${p.name}`} />
-                      {printFormat === 'Range Chart' && Number.isFinite(v) && p.ref_min !== null && p.ref_max !== null && (
+                      {printFormat === 'Range Chart' && Number.isFinite(v) && p.ref_min !== null && p.ref_max !== null && p.ref_max !== p.ref_min && (
                         <span className="range-chart" title={`Range ${p.ref_min} – ${p.ref_max}`}>
                           <span
                             className="range-marker"
@@ -261,11 +261,6 @@ export default function ResultEntryModal({
             </label>
             <label>Critical High / Low<input value={`${info.max_critical ?? '—'} / ${info.min_critical ?? '—'}`} readOnly /></label>
             <label>Comments<input value={single.comments} onChange={(e) => setSingle((s) => ({ ...s, comments: e.target.value }))} placeholder="Comments" /></label>
-            <label>Attach Image
-              <input type="file" accept="image/*" onChange={(e) => onAttach(null, e.target.files?.[0])} />
-              {single.attachmentName && <span className="muted small">{single.attachmentName}</span>}
-            </label>
-            <label className="checkbox-row"><input type="checkbox" checked={single.verify} onChange={(e) => setSingle((s) => ({ ...s, verify: e.target.checked }))} /> Verify</label>
           </div>
         )}
 

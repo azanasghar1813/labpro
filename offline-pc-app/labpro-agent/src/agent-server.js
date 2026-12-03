@@ -4,7 +4,12 @@
 //   3. Background Two-Way Sync Worker every SYNC_INTERVAL_MS (default 30s)
 const fs = require('fs');
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+const envCandidates = [
+  path.join(__dirname, '..', '.env'),
+  path.join(process.resourcesPath || '', '.env'),
+  path.join(process.env.APPDATA || '', 'LabPro Agent', '.env'),
+].filter((p) => p && fs.existsSync(p));
+require('dotenv').config(envCandidates[0] ? { path: envCandidates[0] } : undefined);
 
 // Ensure local offline defaults before loading backend config.
 process.env.PORT = process.env.PORT || '4001';
@@ -81,8 +86,9 @@ async function performSync() {
 
 function createOfflineApiApp() {
   const app = express();
+  const corsOrigins = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
   app.use(helmet({ crossOriginResourcePolicy: false }));
-  app.use(cors({ origin: true, credentials: true }));
+  app.use(cors({ origin: corsOrigins.length > 0 ? corsOrigins : true, credentials: true }));
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', (req, res) => {
@@ -121,6 +127,10 @@ async function startAgentServices({ renderPdf } = {}) {
     // eslint-disable-next-line no-console
     console.log(`LabPro Printing Agent listening on http://127.0.0.1:${printPort}`);
   });
+  printServer.on('error', (err) => {
+    // eslint-disable-next-line no-console
+    console.error(`LabPro Printing Agent listen error on :${printPort}:`, err.message);
+  });
 
   let apiServer = null;
   let syncTimer = null;
@@ -130,6 +140,10 @@ async function startAgentServices({ renderPdf } = {}) {
     apiServer = apiApp.listen(config.port, '127.0.0.1', () => {
       // eslint-disable-next-line no-console
       console.log(`LabPro Offline API listening on http://127.0.0.1:${config.port} (DB: ${config.db.database})`);
+    });
+    apiServer.on('error', (err) => {
+      // eslint-disable-next-line no-console
+      console.error(`LabPro Offline API listen error on :${config.port}:`, err.message);
     });
     void performSync();
     syncTimer = setInterval(() => { void performSync(); }, SYNC_INTERVAL_MS);

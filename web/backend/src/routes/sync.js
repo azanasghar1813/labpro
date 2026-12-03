@@ -116,7 +116,7 @@ async function pushCase(conn, labId, c, idMap) {
   if (!patientId) throw new Error(`Case ${c.case_id}: patient not found on the server (sync the patient first).`);
   const [[existing]] = await conn.query(
     `SELECT c.id, c.updated_at, p.mrn AS patient_mrn FROM cases c
-     JOIN patients p ON p.id = c.patient_id WHERE c.case_id = ?`, [c.case_id]);
+     JOIN patients p ON p.id = c.patient_id WHERE c.case_id = ? AND c.lab_id = ?`, [c.case_id, labId]);
   if (existing && serverWins(existing.updated_at, c.updated_at)) {
     await logSync(conn, 'push', 'cases', existing.id, 'conflict-server-wins', `Case ${c.case_id} was changed on the server more recently; server version kept.`);
     return { serverId: existing.id, status: 'conflict-server-wins', message: 'Server version kept (changed more recently).' };
@@ -156,7 +156,7 @@ async function pushCase(conn, labId, c, idMap) {
 
 async function pushCaseTest(conn, labId, t, idMap) {
   const serverCaseId = (t.case_local_id && idMap.cases && idMap.cases[t.case_local_id])
-    || (t.case_id_string ? (await conn.query('SELECT id FROM cases WHERE case_id = ?', [t.case_id_string]))[0][0]?.id : null);
+    || (t.case_id_string ? (await conn.query('SELECT id FROM cases WHERE case_id = ? AND lab_id = ?', [t.case_id_string, labId]))[0][0]?.id : null);
   if (!serverCaseId) throw new Error('Case test payload needs a case the server knows (sync the case first).');
   // Phase 6: verify the resolved server case belongs to this payload's
   // patient — the case_id_string fallback can otherwise land a test on a
@@ -195,8 +195,8 @@ async function pushCaseResult(conn, labId, r, idMap) {
   const serverCaseTestId = (r.case_test_local_id && idMap.case_tests && idMap.case_tests[r.case_test_local_id])
     || (r.case_id_string && r.test_id
       ? (await conn.query(
-        'SELECT ct.id FROM case_tests ct JOIN cases c ON c.id = ct.case_id WHERE c.case_id = ? AND ct.test_id = ?',
-        [r.case_id_string, r.test_id]))[0][0]?.id : null);
+        'SELECT ct.id FROM case_tests ct JOIN cases c ON c.id = ct.case_id WHERE c.case_id = ? AND c.lab_id = ? AND ct.test_id = ?',
+        [r.case_id_string, labId, r.test_id]))[0][0]?.id : null);
   if (!serverCaseTestId) throw new Error('Result payload needs a case test the server knows (sync the case test first).');
   // Phase 6: same key-collision guard as pushCaseTest (see above).
   if (r.patient_mrn) {
@@ -232,7 +232,7 @@ async function pushCaseResult(conn, labId, r, idMap) {
 
 async function pushCasePayment(conn, labId, p, idMap) {
   const serverCaseId = (p.case_local_id && idMap.cases && idMap.cases[p.case_local_id])
-    || (p.case_id_string ? (await conn.query('SELECT id FROM cases WHERE case_id = ?', [p.case_id_string]))[0][0]?.id : null);
+    || (p.case_id_string ? (await conn.query('SELECT id FROM cases WHERE case_id = ? AND lab_id = ?', [p.case_id_string, labId]))[0][0]?.id : null);
   if (!serverCaseId) throw new Error('Payment payload needs a case the server knows (sync the case first).');
   // Phase 6: same key-collision guard as pushCaseTest (see above).
   if (p.patient_mrn) {
@@ -246,14 +246,22 @@ async function pushCasePayment(conn, labId, p, idMap) {
   }
   // Payments are append-only: the same payment re-sent (retry) must not
   // double-post. Match on case + mode + amount + due-flag + timestamp.
-  const [[existing]] = await conn.query(
-    `SELECT id FROM case_payments WHERE case_id = ? AND payment_mode = ? AND amount = ?
-     AND is_due_payment = ? AND created_at = ?`,
-    [serverCaseId, p.payment_mode || 'Cash', p.amount ?? 0, p.is_due_payment ? 1 : 0, mysqlDatetime(p.created_at)]);
+  const createdAt = mysqlDatetime(p.created_at);
+  const [[existing]] = createdAt
+    ? await conn.query(
+      `SELECT id FROM case_payments WHERE case_id = ? AND payment_mode = ? AND amount = ?
+       AND is_due_payment = ? AND created_at = ?`,
+      [serverCaseId, p.payment_mode || 'Cash', p.amount ?? 0, p.is_due_payment ? 1 : 0, createdAt],
+    )
+    : await conn.query(
+      `SELECT id FROM case_payments WHERE case_id = ? AND payment_mode = ? AND amount = ?
+       AND is_due_payment = ? ORDER BY id DESC LIMIT 1`,
+      [serverCaseId, p.payment_mode || 'Cash', p.amount ?? 0, p.is_due_payment ? 1 : 0],
+    );
   if (existing) return { serverId: existing.id, status: 'applied', message: 'Payment already recorded (retry).' };
   const [ins] = await conn.query(
     'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by, created_at) VALUES (?,?,?,?,?,?)',
-    [serverCaseId, p.payment_mode || 'Cash', p.amount ?? 0, p.is_due_payment ? 1 : 0, null, mysqlDatetime(p.created_at) || new Date()],
+    [serverCaseId, p.payment_mode || 'Cash', p.amount ?? 0, p.is_due_payment ? 1 : 0, null, createdAt || new Date()],
   );
   return { serverId: ins.insertId, status: 'applied', message: 'Payment recorded.' };
 }
@@ -321,6 +329,12 @@ router.post('/sync/push', requireAnyPermission(...SYNC_PERMS), async (req, res, 
             [out.serverId],
           );
           if (cr) await refreshCaseStatus(conn, cr.case_id, req.user.lab_id, { skipOutbox: true });
+        } else if (entity === 'case_tests' && out.status === 'applied') {
+          const [[ct]] = await conn.query(
+            'SELECT case_id FROM case_tests WHERE id = ? AND result_value IS NOT NULL',
+            [out.serverId],
+          );
+          if (ct) await refreshCaseStatus(conn, ct.case_id, req.user.lab_id, { skipOutbox: true });
         }
         // Conflicts are already logged by the handler with the specific
         // reason — do not log them twice.

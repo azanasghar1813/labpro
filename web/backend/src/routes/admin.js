@@ -200,7 +200,12 @@ router.put('/collection-points/:id', requirePermission('Collection Point'), asyn
     if (b.name !== undefined && !String(b.name).trim()) return bad(res, 'Collection Point Name is required.');
     const fields = [];
     const params = [];
-    if (b.name !== undefined) { fields.push('name = ?'); params.push(String(b.name).trim()); }
+    if (b.name !== undefined) {
+      const trimmedName = String(b.name).trim();
+      if (!trimmedName) return bad(res, 'Parameter name is required.');
+      fields.push('name = ?');
+      params.push(trimmedName);
+    }
     if (b.contact !== undefined) { fields.push('contact = ?'); params.push(b.contact || null); }
     if (b.address !== undefined) { fields.push('address = ?'); params.push(b.address || null); }
     if (b.isActive !== undefined) { fields.push('is_active = ?'); params.push(b.isActive ? 1 : 0); }
@@ -283,7 +288,12 @@ router.put('/panels/:id', requirePermission('Panel'), async (req, res, next) => 
     if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) return bad(res, 'Email is not valid.');
     const fields = [];
     const params = [];
-    if (b.name !== undefined) { fields.push('name = ?'); params.push(String(b.name).trim()); }
+    if (b.name !== undefined) {
+      const trimmedName = String(b.name).trim();
+      if (!trimmedName) return bad(res, 'Parameter name is required.');
+      fields.push('name = ?');
+      params.push(trimmedName);
+    }
     if (b.contact !== undefined) { fields.push('contact = ?'); params.push(b.contact || null); }
     if (b.address !== undefined) { fields.push('address = ?'); params.push(b.address || null); }
     if (b.email !== undefined) { fields.push('email = ?'); params.push(b.email || null); }
@@ -413,15 +423,23 @@ router.post('/panel-authorization/authorize-all', requirePermission('Panel'), as
     const [tests] = await pool.query(`SELECT t.id, t.price FROM tests t WHERE ${where.join(' AND ')}`, params);
     const priceById = new Map((Array.isArray(b.prices) ? b.prices : []).map((x) => [Number(x.testId), num(x.price)]));
     let count = 0;
-    for (const t of tests) {
-      const price = priceById.get(t.id);
-      await pool.query(
-        `INSERT INTO panel_test_rates (panel_id, test_id, price, is_authorized) VALUES (?,?,?,1)
-         ON DUPLICATE KEY UPDATE price = VALUES(price), is_authorized = 1`,
-        [panelId, t.id, price !== null && price !== undefined && price >= 0 ? price : Number(t.price)],
-      );
-      count += 1;
-    }
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      for (const t of tests) {
+        const price = priceById.get(t.id);
+        await conn.query(
+          `INSERT INTO panel_test_rates (panel_id, test_id, price, is_authorized) VALUES (?,?,?,1)
+           ON DUPLICATE KEY UPDATE price = VALUES(price), is_authorized = 1`,
+          [panelId, t.id, price !== null && price !== undefined && price >= 0 ? price : Number(t.price)],
+        );
+        count += 1;
+      }
+      await conn.commit();
+    } catch (e) {
+      await conn.rollback().catch(() => {});
+      throw e;
+    } finally { conn.release(); }
     res.json({ message: `${count} test(s) authorized for this panel.`, count });
   } catch (err) { next(err); }
 });
@@ -440,13 +458,21 @@ router.post('/panel-authorization/copy-rate-list', requirePermission('Panel'), a
     }
     const [rates] = await pool.query('SELECT test_id, price, is_authorized FROM panel_test_rates WHERE panel_id = ?', [fromId]);
     if (rates.length === 0) return bad(res, 'The source panel has no rate list to copy.');
-    for (const r of rates) {
-      await pool.query(
-        `INSERT INTO panel_test_rates (panel_id, test_id, price, is_authorized) VALUES (?,?,?,?)
-         ON DUPLICATE KEY UPDATE price = VALUES(price), is_authorized = VALUES(is_authorized)`,
-        [toId, r.test_id, r.price, r.is_authorized],
-      );
-    }
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      for (const r of rates) {
+        await conn.query(
+          `INSERT INTO panel_test_rates (panel_id, test_id, price, is_authorized) VALUES (?,?,?,?)
+           ON DUPLICATE KEY UPDATE price = VALUES(price), is_authorized = VALUES(is_authorized)`,
+          [toId, r.test_id, r.price, r.is_authorized],
+        );
+      }
+      await conn.commit();
+    } catch (e) {
+      await conn.rollback().catch(() => {});
+      throw e;
+    } finally { conn.release(); }
     res.json({ message: `${rates.length} rate(s) copied.`, count: rates.length });
   } catch (err) { next(err); }
 });
@@ -469,6 +495,10 @@ router.get('/test-prices', requirePermission('Test Setting'), async (req, res, n
   try {
     const q = String(req.query.q || '').trim();
     const panelId = num(req.query.panelId);
+    if (panelId) {
+      const [[p]] = await pool.query('SELECT id FROM panels WHERE id = ? AND lab_id = ?', [panelId, labIdOf(req)]);
+      if (!p) return notFound(res, 'Panel not found.');
+    }
     const pageSize = Math.min(100, Math.max(10, num(req.query.pageSize) || 50));
     const page = Math.max(1, num(req.query.page) || 1);
     const where = [];
@@ -516,6 +546,10 @@ router.get('/test-prices/export', requirePermission('Test Setting'), async (req,
   try {
     const q = String(req.query.q || '').trim();
     const panelId = num(req.query.panelId);
+    if (panelId) {
+      const [[p]] = await pool.query('SELECT id FROM panels WHERE id = ? AND lab_id = ?', [panelId, labIdOf(req)]);
+      if (!p) return notFound(res, 'Panel not found.');
+    }
     const where = [];
     const params = [];
     if (q) { where.push('(t.name LIKE ? OR t.short_code LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
@@ -656,7 +690,7 @@ async function saveTest(conn, b, existingId) {
     specimen: b.specimen || null,
     container: b.container || null,
     pattern: b.pattern || 'Single',
-    due_hours: b.dueHours === undefined || b.dueHours === null || b.dueHours === '' ? null : Math.trunc(num(b.dueHours)),
+    due_hours: b.dueHours === undefined || b.dueHours === null || b.dueHours === '' ? null : (num(b.dueHours) === null ? null : Math.trunc(num(b.dueHours))),
     is_active: b.isActive === false ? 0 : 1,
     is_special: b.isSpecial ? 1 : 0,
     is_semi_special: b.isSemiSpecial ? 1 : 0,
@@ -783,7 +817,12 @@ router.put('/test-setting/:testId/sub-tests/:subId', requirePermission('Test Set
     }
     const fields = [];
     const params = [];
-    if (b.name !== undefined) { fields.push('name = ?'); params.push(String(b.name).trim()); }
+    if (b.name !== undefined) {
+      const trimmedName = String(b.name).trim();
+      if (!trimmedName) return bad(res, 'Parameter name is required.');
+      fields.push('name = ?');
+      params.push(trimmedName);
+    }
     if (b.units !== undefined) { fields.push('units = ?'); params.push(b.units || null); }
     if (b.refMin !== undefined) { fields.push('ref_min = ?'); params.push(num(b.refMin)); }
     if (b.refMax !== undefined) { fields.push('ref_max = ?'); params.push(num(b.refMax)); }
@@ -1284,11 +1323,11 @@ router.put('/signatures/:slot', requirePermission('Signature'), async (req, res,
 });
 
 router.post('/signatures/:slot/upload', requirePermission('Signature'), (req, res, next) => {
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > 8) return bad(res, 'Doctor slot must be 1–8.');
   signatureUpload.single('signature')(req, res, async (err) => {
     if (err) return bad(res, err.message || 'Image upload failed. PNG/JPG up to 2 MB.');
     try {
-      const slot = Number(req.params.slot);
-      if (!Number.isInteger(slot) || slot < 1 || slot > 8) return bad(res, 'Doctor slot must be 1–8.');
       if (!req.file) return bad(res, 'Choose a PNG or JPG signature image (max 2 MB).');
       const relPath = `signatures/${req.file.filename}`;
       await pool.query(

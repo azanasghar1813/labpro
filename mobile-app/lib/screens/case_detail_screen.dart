@@ -122,8 +122,10 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
         ),
       ),
     );
+    final amountText = amountController.text.trim();
+    amountController.dispose();
     if (confirmed != true) return;
-    final amount = double.tryParse(amountController.text.trim());
+    final amount = double.tryParse(amountText);
     if (amount == null || amount <= 0) {
       if (mounted) {
         showMessage(context, 'Enter an amount greater than 0.', isError: true);

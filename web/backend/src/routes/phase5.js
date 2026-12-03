@@ -597,14 +597,15 @@ router.get('/account-reports', requirePermission('Account Reports'), async (req,
          GROUP BY DATE(cp.created_at)`,
         [labId, cpId, range.from, range.to],
       );
-      const dueByDay = new Map(dueReceivedRows.map((r) => [String(r.day).slice(0, 10), Number(r.due_received)]));
+      const dayKey = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+      const dueByDay = new Map(dueReceivedRows.map((r) => [dayKey(r.day), Number(r.due_received)]));
       const [expenseRows2] = await pool.query(
         'SELECT expense_date AS day, COALESCE(SUM(amount), 0) AS expenses FROM expenses WHERE lab_id = ? AND expense_date >= ? AND expense_date <= ? GROUP BY expense_date',
         [labId, range.from, range.to],
       );
-      const expByDay = new Map(expenseRows2.map((r) => [String(r.day).slice(0, 10), Number(r.expenses)]));
+      const expByDay = new Map(expenseRows2.map((r) => [dayKey(r.day), Number(r.expenses)]));
       const days = daily.map((d) => {
-        const day = String(d.day).slice(0, 10);
+        const day = dayKey(d.day);
         const paid = round2(Number(d.paid));
         const dueReceived = round2(dueByDay.get(day) || 0);
         const expenses = round2(expByDay.get(day) || 0);
@@ -1424,25 +1425,35 @@ router.get('/backup/download', requirePermission('Admin Panel'), async (req, res
   child.stdout.pipe(out);
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d.toString(); });
+  let handled = false;
   child.on('error', (e) => {
+    if (handled) return;
+    handled = true;
+    out.destroy();
     fs.unlink(tmp, () => {});
     next(new Error(`mysqldump could not start: ${e.message}`));
   });
-  child.on('close', async (code) => {
-    out.end();
-    if (code !== 0) {
-      fs.unlink(tmp, () => {});
-      return res.status(500).json({ error: 'Backup failed', message: `mysqldump exited with code ${code}: ${stderr.trim().slice(0, 500) || 'unknown error'}` });
-    }
-    try {
-      const st = fs.statSync(tmp);
-      await audit(pool, labIdOf(req), req.user.id, 'backup.download', 'database', null, `Backup downloaded (${st.size} bytes).`);
-      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      res.setHeader('Content-Type', 'application/sql');
-      res.setHeader('Content-Disposition', `attachment; filename="tayyahlab-backup-${stamp}.sql"`);
-      res.setHeader('Content-Length', st.size);
-      fs.createReadStream(tmp).pipe(res).on('close', () => fs.unlink(tmp, () => {}));
-    } catch (e) { next(e); }
+  child.on('close', (code) => {
+    if (handled) return;
+    handled = true;
+    out.end(async () => {
+      if (code !== 0) {
+        fs.unlink(tmp, () => {});
+        return res.status(500).json({ error: 'Backup failed', message: `mysqldump exited with code ${code}: ${stderr.trim().slice(0, 500) || 'unknown error'}` });
+      }
+      try {
+        const st = fs.statSync(tmp);
+        await audit(pool, labIdOf(req), req.user.id, 'backup.download', 'database', null, `Backup downloaded (${st.size} bytes).`);
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        res.setHeader('Content-Type', 'application/sql');
+        res.setHeader('Content-Disposition', `attachment; filename="tayyahlab-backup-${stamp}.sql"`);
+        res.setHeader('Content-Length', st.size);
+        fs.createReadStream(tmp).pipe(res).on('close', () => fs.unlink(tmp, () => {}));
+      } catch (e) {
+        fs.unlink(tmp, () => {});
+        next(e);
+      }
+    });
   });
 });
 
@@ -1450,14 +1461,23 @@ router.get('/backup/download', requirePermission('Admin Panel'), async (req, res
 // string, or null when the file looks like one of our own dumps.
 function validateRestoreSql(sql) {
   if (!sql || sql.length < 100) return 'The file is too small to be a database backup.';
-  const lower = sql.toLowerCase();
+  if (/\/\*![0-9]*/.test(sql)) {
+    // Allow standard mysqldump conditional comments only if they don't contain dangerous statements after stripping comment wrappers.
+  }
+  const stripped = sql
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/--[^\r\n]*/g, ' ')
+    .replace(/#[^\r\n]*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
   const blocked = [
-    'drop database', 'create database', 'grant ', 'revoke ', 'create user',
-    'alter user', 'drop user', 'set global', 'load_file', 'into outfile',
+    'drop database', 'create database', 'truncate ', 'grant ', 'revoke ', 'create user',
+    'alter user', 'drop user', 'alter table', 'create trigger', 'create procedure',
+    'create function', 'create event', 'set global', 'load_file', 'into outfile',
     'into dumpfile', 'system ', 'flush privileges',
   ];
   for (const b of blocked) {
-    if (lower.includes(b)) return `Restore rejected: the file contains a forbidden statement ("${b.trim()}"). Only table data from a TayyahLab Pro backup may be restored.`;
+    if (stripped.includes(b)) return `Restore rejected: the file contains a forbidden statement ("${b.trim()}"). Only table data from a TayyahLab Pro backup may be restored.`;
   }
   const created = [...sql.matchAll(/create table (?:if not exists )?`?([a-z_]+)`?/gi)].map((m) => m[1].toLowerCase());
   const inserted = [...sql.matchAll(/insert into `?([a-z_]+)`?/gi)].map((m) => m[1].toLowerCase());
@@ -1488,11 +1508,16 @@ router.post('/backup/restore', requirePermission('Admin Panel'), (req, res, next
       input.pipe(child.stdin);
       let stderr = '';
       child.stderr.on('data', (d) => { stderr += d.toString(); });
+      let restoreHandled = false;
       child.on('error', (e) => {
+        if (restoreHandled) return;
+        restoreHandled = true;
         fs.unlink(tmp, () => {});
         next(new Error(`mysql client could not start: ${e.message}`));
       });
       child.on('close', async (code) => {
+        if (restoreHandled) return;
+        restoreHandled = true;
         fs.unlink(tmp, () => {});
         if (code !== 0) {
           return res.status(500).json({ error: 'Restore failed', message: `mysql exited with code ${code}: ${stderr.trim().slice(0, 800) || 'unknown error'}. The database may be partially restored — restore a known-good backup and check the data.` });

@@ -19,13 +19,17 @@ interface PatientCase {
 export default function PatientReport() {
   const { user } = useAuth();
   const [cases, setCases] = useState<PatientCase[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     api
       .get<{ cases: PatientCase[] }>('/patient/cases')
-      .then((d) => setCases(d.cases))
-      .catch(() => setError('Could not load your reports.'));
+      .then((d) => { if (!cancelled) setCases(d.cases); })
+      .catch(() => { if (!cancelled) setError('Could not load your reports.'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, []);
 
   return (
@@ -35,7 +39,9 @@ export default function PatientReport() {
         Signed in as <strong>{user?.fullName}</strong> (Patient Number {user?.userid}, MRN {user?.mrn})
       </p>
       {error && <p className="error">{error}</p>}
-      {cases.length === 0 ? (
+      {loading ? (
+        <p className="muted">Loading your reports…</p>
+      ) : cases.length === 0 ? (
         <p>No reports available yet. Your reports will appear here once a case is ready.</p>
       ) : (
         <table className="table">

@@ -309,14 +309,18 @@ router.post('/cases/:id/pay-dues', requireAnyPermission('Search', 'Reception'), 
     const mode = req.body?.paymentMode || 'Cash';
     if (amount === null || amount <= 0) return bad(res, 'Due Received amount must be greater than 0.');
     if (!PAYMENT_MODES.includes(mode)) return bad(res, `Payment mode must be one of: ${PAYMENT_MODES.join(', ')}.`);
-    const c = await loadCase(req.params.id, req.user.lab_id);
-    if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
-    if (c.status === 'CANCELLED') return bad(res, 'A cancelled case cannot receive payments.');
+    await conn.beginTransaction();
+    const [[c]] = await conn.query(
+      'SELECT id, case_id, status, total, net, paid, due_paid, balance FROM cases WHERE (id = ? OR case_id = ?) AND lab_id = ? FOR UPDATE',
+      [req.params.id, req.params.id, req.user.lab_id],
+    );
+    if (!c) { await conn.rollback(); return res.status(404).json({ error: 'Not Found', message: 'Case not found.' }); }
+    if (c.status === 'CANCELLED') { await conn.rollback(); return bad(res, 'A cancelled case cannot receive payments.'); }
     const balance = round2(Number(c.balance));
     if (round2(amount) > balance) {
+      await conn.rollback();
       return bad(res, `Due Received (Rs ${round2(amount).toFixed(2)}) cannot be more than the outstanding Balance (Rs ${balance.toFixed(2)}).`);
     }
-    await conn.beginTransaction();
     const [payIns] = await conn.query(
       'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by) VALUES (?,?,?,?,?)',
       [c.id, mode, round2(amount), 1, req.user.id],
@@ -829,8 +833,8 @@ router.post('/cases/:id/whatsapp', requireAnyPermission('Search', 'Result Entry'
 // (Test Patient Two: Paid 400) is listed. Dues Only narrows to Balance > 0.
 router.get('/reports', requirePermission('Reports'), async (req, res, next) => {
   try {
-    const where = ["c.status <> 'CANCELLED'", '(c.paid > 0 OR c.due_paid > 0 OR EXISTS (SELECT 1 FROM case_results r JOIN case_tests ct2 ON ct2.id = r.case_test_id WHERE ct2.case_id = c.id) OR EXISTS (SELECT 1 FROM case_tests ct3 WHERE ct3.case_id = c.id AND ct3.result_value IS NOT NULL AND ct3.result_value <> \'\'))'];
-    const params = [];
+    const where = ['c.lab_id = ?', "c.status <> 'CANCELLED'", '(c.paid > 0 OR c.due_paid > 0 OR EXISTS (SELECT 1 FROM case_results r JOIN case_tests ct2 ON ct2.id = r.case_test_id WHERE ct2.case_id = c.id) OR EXISTS (SELECT 1 FROM case_tests ct3 WHERE ct3.case_id = c.id AND ct3.result_value IS NOT NULL AND ct3.result_value <> \'\'))'];
+    const params = [req.user.lab_id];
     if (req.query.dateFrom) { where.push('DATE(c.created_at) >= ?'); params.push(req.query.dateFrom); }
     if (req.query.dateTo) { where.push('DATE(c.created_at) <= ?'); params.push(req.query.dateTo); }
     if (req.query.collectionPointId) { where.push('c.collection_point_id = ?'); params.push(Number(req.query.collectionPointId)); }
@@ -912,7 +916,7 @@ router.post('/summary/generate', requirePermission('Search'), async (req, res, n
     const [payments] = await pool.query(
       `SELECT cp.payment_mode, SUM(cp.amount) AS total
        FROM case_payments cp JOIN cases c ON c.id = cp.case_id
-       WHERE c.lab_id = ? AND DATE(cp.created_at) >= ? AND DATE(cp.created_at) <= ?
+       WHERE c.lab_id = ? AND c.status <> 'CANCELLED' AND DATE(cp.created_at) >= ? AND DATE(cp.created_at) <= ?
        GROUP BY cp.payment_mode`,
       [req.user.lab_id, dateFrom, dateTo],
     );
@@ -960,11 +964,15 @@ router.post('/summary/generate', requirePermission('Search'), async (req, res, n
     for (const r of rows) {
       const label = `${r.full_name} (${r.case_id})${r.tests ? ` — ${r.tests}` : ''}`;
       const vals = [label, Number(r.total).toFixed(2), Number(r.discount_amount).toFixed(2), Number(r.net).toFixed(2), (Number(r.paid) + Number(r.due_paid)).toFixed(2), Number(r.balance).toFixed(2)];
+      const rowH = Math.max(16, doc.heightOfString(label, { width: width * cols[0].w }) + 4);
+      if (doc.y + rowH > doc.page.height - doc.page.margins.bottom - 50) {
+        doc.addPage();
+      }
       const y0 = doc.y;
       for (let i = 0; i < cols.length; i += 1) {
         doc.text(vals[i], left + width * cols[i].x, y0, { width: width * cols[i].w, align: cols[i].align || 'left' });
       }
-      doc.y = y0 + 16;
+      doc.y = y0 + rowH;
     }
     doc.moveDown(0.3);
     doc.moveTo(left, doc.y).lineTo(left + width, doc.y).stroke();
