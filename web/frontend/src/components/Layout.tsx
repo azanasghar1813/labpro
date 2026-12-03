@@ -142,10 +142,27 @@ export default function Layout({ children }: { children: ReactNode }) {
     SETTING_MENU.some((m) => location.pathname.startsWith(m.to)),
   );
   const [showQuickSearch, setShowQuickSearch] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
+    return window.localStorage.getItem('labpro_theme') === 'dark' ? 'dark' : 'light';
+  });
   const [connMode, setConnMode] = useState<ConnectionMode>(getConnectionMode());
   const [labName, setLabName] = useState('Tayyaba Medical Centre & Clinical Laboratory');
 
   useEffect(() => subscribeConnectionMode(setConnMode), []);
+
+  useEffect(() => {
+    if (theme === 'dark') {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
+    try {
+      window.localStorage.setItem('labpro_theme', theme);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -355,6 +372,32 @@ export default function Layout({ children }: { children: ReactNode }) {
               <span className="conn-dot" aria-hidden="true" />
               {connMode === 'online' ? 'Online' : connMode === 'offline-agent' ? 'Offline (Agent)' : 'Offline'}
             </span>
+
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {theme === 'dark' ? (
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2" />
+                  <path d="M12 20v2" />
+                  <path d="m4.93 4.93 1.41 1.41" />
+                  <path d="m17.66 17.66 1.41 1.41" />
+                  <path d="M2 12h2" />
+                  <path d="M20 12h2" />
+                  <path d="m6.34 17.66-1.41 1.41" />
+                  <path d="m19.07 4.93-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
 
             <button
               type="button"
