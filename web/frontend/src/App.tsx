@@ -37,7 +37,6 @@ import LIS from './pages/LIS';
 import NotificationSettings from './pages/NotificationSettings';
 import Phlebotomy from './pages/Phlebotomy';
 import Subscription from './pages/Subscription';
-import Support from './pages/Support';
 import type { ReactNode } from 'react';
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -84,7 +83,7 @@ export default function App() {
       <Route path="/expenses" element={<Gated permission="Expenses"><Expenses /></Gated>} />
       <Route path="/inventory" element={<Gated permission="Inventory"><Inventory /></Gated>} />
       <Route path="/account-reports" element={<Gated permission="Account Reports"><AccountReports /></Gated>} />
-      <Route path="/support" element={<Gated permission="Support"><Support /></Gated>} />
+      <Route path="/support" element={<Navigate to="/home" replace />} />
       <Route path="/notification-settings" element={<Gated permission="Setting"><NotificationSettings /></Gated>} />
       <Route path="/backup" element={<Gated permission="Admin Panel"><Backup /></Gated>} />
       <Route path="/delete-lab-data" element={<Gated permission="Admin Panel"><DeleteLabData /></Gated>} />
@@ -103,8 +102,8 @@ export default function App() {
           "Coming Soon" page anywhere in the app. */}
       <Route path="/copy-templates" element={<Navigate to="/lab-setting" replace />} />
       <Route path="/labs" element={<Navigate to="/lab-setting" replace />} />
-      <Route path="/tickets" element={<Navigate to="/support" replace />} />
-      <Route path="/support-portal" element={<Navigate to="/support" replace />} />
+      <Route path="/tickets" element={<Navigate to="/home" replace />} />
+      <Route path="/support-portal" element={<Navigate to="/home" replace />} />
       <Route path="/patient" element={<Navigate to="/home" replace />} />
       <Route path="/reference" element={<Navigate to="/consultants" replace />} />
       <Route path="/under-development" element={<Navigate to="/home" replace />} />

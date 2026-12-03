@@ -3,9 +3,11 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './auth';
+import { initUiScale } from './display';
 import { registerServiceWorker } from './sw-register';
 import './index.css';
 
+initUiScale();
 registerServiceWorker();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

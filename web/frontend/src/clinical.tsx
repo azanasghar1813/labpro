@@ -24,7 +24,7 @@ export interface CaseRow {
   id: number; case_id: string; created_at: string; due_at?: string | null;
   status: string; total: number; discount_percent: number; discount_amount: number;
   discount_reason?: string | null; net: number; paid: number; due_paid: number; balance: number;
-  is_printed: number; is_verified: number;
+  is_printed: number; is_verified: number; ref_by?: string | null;
   patient_id: number; mrn: string; patient_number: string; full_name: string;
   phone: string | null; whatsapp_no?: string | null; age: number | null; age_unit?: string | null;
   gender?: string | null; cnic?: string | null; email?: string | null; address?: string | null;

@@ -6,6 +6,11 @@
 // {paid} {balance} {report_link} placeholders.
 import { useEffect, useState } from 'react';
 import { ApiError, api, getActiveApiBase, uploadFile } from '../api';
+import {
+  DEFAULT_TEXT_SCALE, DEFAULT_UI_SCALE, MAX_TEXT_SCALE, MAX_UI_SCALE,
+  MIN_TEXT_SCALE, MIN_UI_SCALE, autoAdjustDisplay, getTextScale, getUiScale,
+  setTextScale, setUiScale,
+} from '../display';
 import { Modal, PageMessages } from './admin-common';
 
 interface LabForm {
@@ -27,7 +32,10 @@ interface LabForm {
 const PLACEHOLDERS = '{patient_name} {age_gender} {total_bill} {discount} {net_bill} {paid} {balance} {report_link}';
 
 export default function LabSetting() {
-  const [tab, setTab] = useState<'lab' | 'slip' | 'report'>('lab');
+  const [tab, setTab] = useState<'lab' | 'slip' | 'report' | 'display'>('lab');
+  const [uiScale, setUiScaleState] = useState<number>(() => getUiScale());
+  const [textScale, setTextScaleState] = useState<number>(() => getTextScale());
+  const [autoInfo, setAutoInfo] = useState<string>('');
   const [form, setForm] = useState<LabForm | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
@@ -119,6 +127,7 @@ export default function LabSetting() {
         <button type="button" className={`tab${tab === 'lab' ? ' active' : ''}`} onClick={() => setTab('lab')}>Lab Setting</button>
         <button type="button" className={`tab${tab === 'slip' ? ' active' : ''}`} onClick={() => setTab('slip')}>Slip Setting</button>
         <button type="button" className={`tab${tab === 'report' ? ' active' : ''}`} onClick={() => setTab('report')}>Report Setting</button>
+        <button type="button" className={`tab${tab === 'display' ? ' active' : ''}`} onClick={() => setTab('display')}>Display</button>
       </div>
 
       {tab === 'lab' && (
@@ -259,6 +268,172 @@ export default function LabSetting() {
           </div>
           <div className="form-actions">
             <button type="button" className="btn-primary" disabled={busy} onClick={() => void save()}>Save</button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'display' && (
+        <div className="card form-section">
+          <h3>Display &amp; UI Zoom</h3>
+          <p className="muted small">
+            Adjust the interface size for your monitor, laptop, or mobile screen. Changes apply immediately and are saved on this device.
+          </p>
+          <div className="display-zoom-box">
+            <div className="display-zoom-header">
+              <span className="display-zoom-label">Current Zoom</span>
+              <strong className="display-zoom-badge">{uiScale}%</strong>
+            </div>
+            <div className="display-zoom-controls">
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={uiScale <= MIN_UI_SCALE}
+                onClick={() => setUiScaleState(setUiScale(uiScale - 5))}
+              >
+                − Zoom Out
+              </button>
+              <input
+                type="range"
+                min={MIN_UI_SCALE}
+                max={MAX_UI_SCALE}
+                step={5}
+                value={uiScale}
+                onChange={(e) => setUiScaleState(setUiScale(Number(e.target.value)))}
+                aria-label="UI Zoom percentage"
+                className="display-zoom-slider"
+              />
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={uiScale >= MAX_UI_SCALE}
+                onClick={() => setUiScaleState(setUiScale(uiScale + 5))}
+              >
+                + Zoom In
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => {
+                  setUiScaleState(setUiScale(DEFAULT_UI_SCALE));
+                  setToast(`Display zoom reset to ${DEFAULT_UI_SCALE}%.`);
+                }}
+              >
+                Reset ({DEFAULT_UI_SCALE}%)
+              </button>
+            </div>
+            <div className="chip-row">
+              {[
+                { label: '70% (Ultra Compact)', value: 70 },
+                { label: '75% (Default)', value: 75 },
+                { label: '85% (Small Screen)', value: 85 },
+                { label: '95% (Medium)', value: 95 },
+                { label: '100% (Standard)', value: 100 },
+                { label: '110% (Large)', value: 110 },
+              ].map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  className={`chip${uiScale === preset.value ? ' chip-active' : ''}`}
+                  onClick={() => setUiScaleState(setUiScale(preset.value))}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'display' && (
+        <div className="card form-section">
+          <h3>Text Size</h3>
+          <p className="muted small">
+            Adjust font readability across all screens, tables, forms, and menus without changing layout spacing.
+          </p>
+          <div className="display-zoom-box">
+            <div className="display-zoom-header">
+              <span className="display-zoom-label">Current Text Size</span>
+              <strong className="display-zoom-badge">{textScale}%</strong>
+            </div>
+            <div className="display-zoom-controls">
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={textScale <= MIN_TEXT_SCALE}
+                onClick={() => setTextScaleState(setTextScale(textScale - 5))}
+              >
+                A− Smaller
+              </button>
+              <input
+                type="range"
+                min={MIN_TEXT_SCALE}
+                max={MAX_TEXT_SCALE}
+                step={5}
+                value={textScale}
+                onChange={(e) => setTextScaleState(setTextScale(Number(e.target.value)))}
+                aria-label="Text size percentage"
+                className="display-zoom-slider"
+              />
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={textScale >= MAX_TEXT_SCALE}
+                onClick={() => setTextScaleState(setTextScale(textScale + 5))}
+              >
+                A+ Larger
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => {
+                  setTextScaleState(setTextScale(DEFAULT_TEXT_SCALE));
+                  setToast(`Text size reset to ${DEFAULT_TEXT_SCALE}%.`);
+                }}
+              >
+                Reset ({DEFAULT_TEXT_SCALE}%)
+              </button>
+            </div>
+            <div className="chip-row">
+              {[
+                { label: '90% (Compact)', value: 90 },
+                { label: '100% (Default)', value: 100 },
+                { label: '110% (Comfortable)', value: 110 },
+                { label: '120% (Large)', value: 120 },
+                { label: '130% (Extra Large)', value: 130 },
+              ].map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  className={`chip${textScale === preset.value ? ' chip-active' : ''}`}
+                  onClick={() => setTextScaleState(setTextScale(preset.value))}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="display-auto-box">
+            <div>
+              <strong>Smart Screen Auto-Adjust</strong>
+              <p className="muted small" style={{ margin: '0.2rem 0 0' }}>
+                Automatically detects your screen resolution &amp; pixel density and sets the best UI zoom and text size.
+              </p>
+              {autoInfo && <p className="ok small" style={{ margin: '0.35rem 0 0' }}>{autoInfo}</p>}
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                const res = autoAdjustDisplay();
+                setUiScaleState(res.uiScale);
+                setTextScaleState(res.textScale);
+                setAutoInfo(res.summary);
+                setToast(res.summary);
+              }}
+            >
+              ✨ Auto Detect &amp; Adjust
+            </button>
           </div>
         </div>
       )}

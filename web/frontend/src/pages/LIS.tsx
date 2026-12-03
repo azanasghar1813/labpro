@@ -142,97 +142,181 @@ export default function LIS() {
   }
 
   return (
-    <div>
-      <h2>LIS — Laboratory Information System</h2>
-      <PageMessages toast={toast} error={error} />
-      {connResult && <p className="toast ok" role="status">{connResult}</p>}
-      <p className="muted">
-        Analysers send results into the lab. Register an analyser, test its connection, then import its
-        result CSV. Imported results enter the same Results flow as hand-entered ones.
-      </p>
-
-      <h3>Analysers</h3>
-      <div className="filter-actions">
-        <button type="button" className="btn-primary" onClick={openAdd}>Add Analyser</button>
-      </div>
-      {loading ? <p>Loading analysers…</p> : analysers.length === 0 ? <p>No analysers registered yet.</p> : (
-        <table className="table">
-          <thead><tr><th>Sr No</th><th>Name</th><th>Model</th><th>Connection</th><th>Host / Path</th><th>Status</th><th>Actions</th></tr></thead>
-          <tbody>
-            {analysers.map((a, i) => (
-              <tr key={a.id}>
-                <td>{i + 1}</td><td>{a.name}</td><td>{a.model || '—'}</td><td>{a.connectionType}</td>
-                <td>{a.connectionType === 'TCP Socket' ? `${a.host || '—'}:${a.port ?? '—'}` : (a.filePath || '—')}</td>
-                <td>{a.isActive ? 'ACTIVE' : 'INACTIVE'}</td>
-                <td>
-                  <span className="action-buttons">
-                    <button type="button" className="btn-outline" disabled={busy} onClick={() => void testConnection(a)}>Test Connection</button>
-                    <button type="button" className="btn-outline" onClick={() => openEdit(a)}>Edit</button>
-                    <button type="button" className="btn-outline" onClick={() => setConfirmDelete(a)}>Delete</button>
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      <h3>Import Results (CSV)</h3>
-      <p className="muted">
-        CSV columns: <code>case_id,test_name,parameter,value</code> — one row per result.
-        For Single-pattern tests the parameter column may be empty. Preview first: only matched rows are imported.
-      </p>
-      <div className="filter-actions">
-        <label>Analyser
-          <select value={importAnalyserId} onChange={(e) => setImportAnalyserId(e.target.value)}>
-            <option value="">(none — manual file)</option>
-            {analysers.filter((a) => a.isActive).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        </label>
-        <label>Result CSV file
-          <input type="file" accept=".csv,text/csv" onChange={(e) => void previewFile(e.target.files?.[0])} />
-        </label>
-      </div>
-      {preview && (
-        <>
-          <p className="muted">
-            File “{previewFileName}”: {preview.total} row(s) — {preview.matched} matched, {preview.failed} will be skipped.
-          </p>
-          <table className="table">
-            <thead><tr><th>Case ID</th><th>Test</th><th>Parameter</th><th>Value</th><th>Flag</th><th>Match</th></tr></thead>
-            <tbody>
-              {preview.rows.map((r, i) => (
-                <tr key={i}>
-                  <td>{r.caseId}</td><td>{r.testName}</td><td>{r.parameter || '—'}</td><td>{r.value}</td>
-                  <td>{r.flag || '—'}</td><td>{r.matched ? 'Matched' : `No — ${r.error}`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="form-actions">
-            <button type="button" className="btn-primary" disabled={busy || preview.matched === 0} onClick={() => void doImport()}>
-              Import {preview.matched} Matched Result{preview.matched === 1 ? '' : 's'}
-            </button>
-            <button type="button" className="btn-outline" onClick={() => setPreview(null)}>Discard Preview</button>
+    <div className="sr-page" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div className="sr-card">
+        <div className="qs-header-row">
+          <div>
+            <h2 className="qs-heading" style={{ borderBottom: 'none', paddingBottom: 0, marginBottom: '0.2rem' }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <ellipse cx="12" cy="5" rx="9" ry="3" />
+                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+              </svg>
+              LIS — Laboratory Information System
+            </h2>
+            <p className="muted small" style={{ margin: 0 }}>
+              Register analysers, test connections, and import CSV results directly into the Results workflow.
+            </p>
           </div>
-        </>
-      )}
+          <div className="qs-header-actions">
+            <button type="button" className="btn-outline" onClick={() => void load()}>↻ Refresh</button>
+            <button type="button" className="qs-filter-btn" onClick={openAdd}>+ Add Analyser</button>
+          </div>
+        </div>
 
-      <h3>Import History</h3>
-      {imports.length === 0 ? <p>No imports yet.</p> : (
-        <table className="table">
-          <thead><tr><th>Date</th><th>Analyser</th><th>File</th><th>Rows</th><th>Imported</th><th>Failed</th><th>Imported By</th></tr></thead>
-          <tbody>
-            {imports.map((im) => (
-              <tr key={im.id}>
-                <td>{new Date(im.createdAt).toLocaleString()}</td><td>{im.analyserName || '—'}</td>
-                <td>{im.filename || '—'}</td><td>{im.rowsTotal}</td><td>{im.rowsImported}</td>
-                <td>{im.rowsFailed}</td><td>{im.importedBy || '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+        <PageMessages toast={toast} error={error} />
+        {connResult && <p className="toast ok" role="status">{connResult}</p>}
+
+        <div className="qs-table-card">
+          <div className="qs-table-scroll">
+            <table className="qs-table">
+              <thead>
+                <tr>
+                  <th>SR NO</th>
+                  <th>NAME</th>
+                  <th>MODEL</th>
+                  <th>CONNECTION</th>
+                  <th>HOST / PATH</th>
+                  <th>STATUS</th>
+                  <th>ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analysers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="qs-empty">
+                      <div className="qs-empty-inner">
+                        <span>{loading ? 'Loading analysers…' : 'No analysers registered yet'}</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  analysers.map((a, i) => (
+                    <tr key={a.id}>
+                      <td>{i + 1}</td>
+                      <td><strong>{a.name}</strong></td>
+                      <td>{a.model || '—'}</td>
+                      <td>{a.connectionType}</td>
+                      <td>{a.connectionType === 'TCP Socket' ? `${a.host || '—'}:${a.port ?? '—'}` : (a.filePath || '—')}</td>
+                      <td>
+                        <span className={`status-pill ${a.isActive ? 'pill-ok' : 'pill-muted'}`}>
+                          {a.isActive ? 'ACTIVE' : 'INACTIVE'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="action-buttons">
+                          <button type="button" className="btn-outline" disabled={busy} onClick={() => void testConnection(a)}>Test Connection</button>
+                          <button type="button" className="btn-outline" onClick={() => openEdit(a)}>Edit</button>
+                          <button type="button" className="btn-outline" onClick={() => setConfirmDelete(a)}>Delete</button>
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div className="sr-card">
+        <div className="qs-header-row" style={{ marginBottom: '0.5rem' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a' }}>Import Results (CSV)</h3>
+            <p className="muted small" style={{ margin: '0.2rem 0 0' }}>
+              CSV columns: <code>case_id,test_name,parameter,value</code> — preview first; only matched rows are imported.
+            </p>
+          </div>
+        </div>
+
+        <div className="form-grid" style={{ marginTop: '0.5rem' }}>
+          <label>Analyser
+            <select value={importAnalyserId} onChange={(e) => setImportAnalyserId(e.target.value)}>
+              <option value="">(none — manual file)</option>
+              {analysers.filter((a) => a.isActive).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </label>
+          <label>Result CSV File
+            <input type="file" accept=".csv,text/csv" onChange={(e) => void previewFile(e.target.files?.[0])} />
+          </label>
+        </div>
+
+        {preview && (
+          <div style={{ marginTop: '0.75rem' }}>
+            <p className="muted small" style={{ marginBottom: '0.5rem' }}>
+              File <strong>“{previewFileName}”</strong>: {preview.total} row(s) — <span className="ok">{preview.matched} matched</span>, {preview.failed} skipped.
+            </p>
+            <div className="qs-table-card">
+              <div className="qs-table-scroll">
+                <table className="qs-table">
+                  <thead>
+                    <tr><th>CASE ID</th><th>TEST</th><th>PARAMETER</th><th>VALUE</th><th>FLAG</th><th>MATCH</th></tr>
+                  </thead>
+                  <tbody>
+                    {preview.rows.map((r, i) => (
+                      <tr key={i}>
+                        <td><strong>{r.caseId}</strong></td>
+                        <td>{r.testName}</td>
+                        <td>{r.parameter || '—'}</td>
+                        <td>{r.value}</td>
+                        <td>{r.flag || '—'}</td>
+                        <td>
+                          <span className={`status-pill ${r.matched ? 'pill-ok' : 'pill-warn'}`}>
+                            {r.matched ? 'Matched' : `Skipped — ${r.error}`}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="form-actions">
+              <button type="button" className="btn-primary" disabled={busy || preview.matched === 0} onClick={() => void doImport()}>
+                Import {preview.matched} Matched Result{preview.matched === 1 ? '' : 's'}
+              </button>
+              <button type="button" className="btn-outline" onClick={() => setPreview(null)}>Discard Preview</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="sr-card">
+        <div className="qs-header-row" style={{ marginBottom: '0.65rem' }}>
+          <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a' }}>Import History</h3>
+          <span className="qs-count">{imports.length} import{imports.length === 1 ? '' : 's'}</span>
+        </div>
+        <div className="qs-table-card">
+          <div className="qs-table-scroll">
+            <table className="qs-table">
+              <thead>
+                <tr><th>DATE</th><th>ANALYSER</th><th>FILE</th><th>ROWS</th><th>IMPORTED</th><th>FAILED</th><th>IMPORTED BY</th></tr>
+              </thead>
+              <tbody>
+                {imports.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="qs-empty">
+                      <div className="qs-empty-inner"><span>No imports yet</span></div>
+                    </td>
+                  </tr>
+                ) : (
+                  imports.map((im) => (
+                    <tr key={im.id}>
+                      <td>{new Date(im.createdAt).toLocaleString()}</td>
+                      <td>{im.analyserName || '—'}</td>
+                      <td>{im.filename || '—'}</td>
+                      <td>{im.rowsTotal}</td>
+                      <td><span className="status-pill pill-ok">{im.rowsImported}</span></td>
+                      <td>{im.rowsFailed > 0 ? <span className="status-pill pill-warn">{im.rowsFailed}</span> : 0}</td>
+                      <td>{im.importedBy || '—'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
 
       {showForm && (
         <Modal title={editing ? `Edit Analyser — ${editing.name}` : 'Add Analyser'}>

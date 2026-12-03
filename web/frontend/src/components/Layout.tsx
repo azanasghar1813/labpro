@@ -1,10 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { api, getConnectionMode, subscribeConnectionMode, type ConnectionMode } from '../api';
 import QuickSearchModal from './QuickSearchModal';
 
-const MENU: { to: string; label: string; permission: string; icon: string }[] = [
+interface MenuItem {
+  to: string;
+  label: string;
+  permission: string;
+  icon: string;
+}
+
+const PRIMARY_MENU: MenuItem[] = [
   { to: '/home', label: 'Dashboard', permission: 'Dashboard', icon: 'dashboard' },
   { to: '/reception/patient-booking', label: 'New Patient', permission: 'Reception', icon: 'user-plus' },
   { to: '/search', label: 'Search', permission: 'Search', icon: 'search' },
@@ -17,25 +24,36 @@ const MENU: { to: string; label: string; permission: string; icon: string }[] = 
   { to: '/lis', label: 'LIS', permission: 'Result Entry', icon: 'database' },
   { to: '/expenses', label: 'Expenses', permission: 'Expenses', icon: 'wallet' },
   { to: '/inventory', label: 'Inventory', permission: 'Inventory', icon: 'box' },
-  { to: '/account-reports', label: 'Account Reports', permission: 'Account Reports', icon: 'chart' },
   { to: '/reports', label: 'Reports', permission: 'Reports', icon: 'file' },
-  { to: '/operators', label: 'Operators', permission: 'Operator', icon: 'shield' },
+];
+
+const ADMIN_MENU: MenuItem[] = [
   { to: '/collection-points', label: 'Collection Points', permission: 'Collection Point', icon: 'pin' },
+  { to: '/signature', label: 'Signature', permission: 'Signature', icon: 'pen' },
+  { to: '/lab-setting', label: 'Lab Setting', permission: 'Lab Setting', icon: 'sliders' },
+  { to: '/operators', label: 'Operators', permission: 'Operator', icon: 'shield' },
+  { to: '/notification-settings', label: 'SMS / Email Settings', permission: 'Setting', icon: 'bell' },
+  { to: '/backup', label: 'Backup / Restore', permission: 'Admin Panel', icon: 'database' },
+  { to: '/delete-lab-data', label: 'Delete Lab Data', permission: 'Admin Panel', icon: 'trash' },
+  { to: '/subscription-expired', label: 'Subscription', permission: 'Dashboard', icon: 'card' },
+];
+
+const ACCOUNT_REPORTS_ITEM: MenuItem = {
+  to: '/account-reports',
+  label: 'Account Reports',
+  permission: 'Account Reports',
+  icon: 'chart',
+};
+
+const SETTING_MENU: MenuItem[] = [
   { to: '/panels', label: 'Panels', permission: 'Panel', icon: 'layers' },
-  { to: '/panel-authorization', label: 'Panel Authorization', permission: 'Panel', icon: 'layers' },
   { to: '/test-prices', label: 'Test Prices', permission: 'Test Setting', icon: 'tag' },
-  { to: '/test-setting', label: 'Test Setting', permission: 'Test Setting', icon: 'flask' },
+  { to: '/panel-authorization', label: 'Panel Authorization', permission: 'Panel', icon: 'shield' },
   { to: '/test-packages', label: 'Test Packages', permission: 'Test Setting', icon: 'box' },
   { to: '/test-sequence', label: 'Test Sequence', permission: 'Test Setting', icon: 'list' },
   { to: '/formulas', label: 'Formulas', permission: 'Test Setting', icon: 'sliders' },
   { to: '/outsource-labs', label: 'Out Source Labs', permission: 'Test Setting', icon: 'building' },
-  { to: '/signature', label: 'Signature', permission: 'Signature', icon: 'pen' },
-  { to: '/lab-setting', label: 'Lab Setting', permission: 'Lab Setting', icon: 'gear' },
-  { to: '/notification-settings', label: 'SMS / Email Settings', permission: 'Setting', icon: 'bell' },
-  { to: '/backup', label: 'Backup / Restore', permission: 'Admin Panel', icon: 'database' },
-  { to: '/delete-lab-data', label: 'Delete Lab Data', permission: 'Admin Panel', icon: 'trash' },
-  { to: '/support', label: 'Support', permission: 'Support', icon: 'headset' },
-  { to: '/subscription-expired', label: 'Subscription', permission: 'Dashboard', icon: 'card' },
+  { to: '/test-setting', label: 'Test Setting', permission: 'Test Setting', icon: 'flask' },
   { to: '/password', label: 'Password', permission: 'Password', icon: 'key' },
 ];
 
@@ -113,8 +131,15 @@ function MenuIcon({ name }: { name: string }) {
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { user, logout, hasPermission } = useAuth();
+  const location = useLocation();
   const [collapsed, setCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 900 : false,
+  );
+  const [openAdmin, setOpenAdmin] = useState(() =>
+    ADMIN_MENU.some((m) => location.pathname.startsWith(m.to)),
+  );
+  const [openSetting, setOpenSetting] = useState(() =>
+    SETTING_MENU.some((m) => location.pathname.startsWith(m.to)),
   );
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [connMode, setConnMode] = useState<ConnectionMode>(getConnectionMode());
@@ -144,7 +169,33 @@ export default function Layout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const visibleMenu = MENU.filter((item) => hasPermission(item.permission));
+  const visiblePrimary = PRIMARY_MENU.filter((item) => hasPermission(item.permission));
+  const visibleAdmin = ADMIN_MENU.filter((item) => hasPermission(item.permission));
+  const showAccountReports = hasPermission(ACCOUNT_REPORTS_ITEM.permission);
+  const visibleSetting = SETTING_MENU.filter((item) => hasPermission(item.permission));
+  const totalVisible = visiblePrimary.length + visibleAdmin.length + (showAccountReports ? 1 : 0) + visibleSetting.length;
+
+  useEffect(() => {
+    if (ADMIN_MENU.some((m) => location.pathname.startsWith(m.to))) setOpenAdmin(true);
+    if (SETTING_MENU.some((m) => location.pathname.startsWith(m.to))) setOpenSetting(true);
+  }, [location.pathname]);
+
+  function renderLink(item: MenuItem) {
+    return (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        title={item.label}
+        className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+        onClick={() => {
+          if (window.innerWidth <= 900) setCollapsed(true);
+        }}
+      >
+        <span className="nav-icon"><MenuIcon name={item.icon} /></span>
+        <span className="nav-label">{item.label}</span>
+      </NavLink>
+    );
+  }
 
   return (
     <div className={collapsed ? 'app-shell is-collapsed' : 'app-shell'}>
@@ -184,21 +235,75 @@ export default function Layout({ children }: { children: ReactNode }) {
           </button>
         </div>
         <nav aria-label="Main navigation">
-          {visibleMenu.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              title={item.label}
-              className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
-              onClick={() => {
-                if (window.innerWidth <= 900) setCollapsed(true);
-              }}
-            >
-              <span className="nav-icon"><MenuIcon name={item.icon} /></span>
-              <span className="nav-label">{item.label}</span>
-            </NavLink>
-          ))}
-          {visibleMenu.length === 0 && <p className="nav-empty">No screens available for your role.</p>}
+          {visiblePrimary.map(renderLink)}
+
+          {visibleAdmin.length > 0 && (
+            <div className="nav-group">
+              <button
+                type="button"
+                className={`nav-item nav-group-btn ${openAdmin ? 'is-open' : ''}`}
+                aria-expanded={openAdmin}
+                title="Admin"
+                onClick={() => {
+                  if (collapsed) {
+                    setCollapsed(false);
+                    setOpenAdmin(true);
+                  } else {
+                    setOpenAdmin((v) => !v);
+                  }
+                }}
+              >
+                <span className="nav-icon"><MenuIcon name="shield" /></span>
+                <span className="nav-label">Admin</span>
+                <span className={`nav-group-chevron ${openAdmin ? 'is-open' : ''}`} aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </span>
+              </button>
+              {openAdmin && (
+                <div className="nav-group-items">
+                  {visibleAdmin.map(renderLink)}
+                </div>
+              )}
+            </div>
+          )}
+
+          {showAccountReports && renderLink(ACCOUNT_REPORTS_ITEM)}
+
+          {visibleSetting.length > 0 && (
+            <div className="nav-group">
+              <button
+                type="button"
+                className={`nav-item nav-group-btn ${openSetting ? 'is-open' : ''}`}
+                aria-expanded={openSetting}
+                title="Setting"
+                onClick={() => {
+                  if (collapsed) {
+                    setCollapsed(false);
+                    setOpenSetting(true);
+                  } else {
+                    setOpenSetting((v) => !v);
+                  }
+                }}
+              >
+                <span className="nav-icon"><MenuIcon name="gear" /></span>
+                <span className="nav-label">Setting</span>
+                <span className={`nav-group-chevron ${openSetting ? 'is-open' : ''}`} aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </span>
+              </button>
+              {openSetting && (
+                <div className="nav-group-items">
+                  {visibleSetting.map(renderLink)}
+                </div>
+              )}
+            </div>
+          )}
+
+          {totalVisible === 0 && <p className="nav-empty">No screens available for your role.</p>}
         </nav>
         <div className="sidebar-user" title={`${user?.userid || ''} (${user?.role || ''})`}>
           <div className="sidebar-avatar" aria-hidden="true">

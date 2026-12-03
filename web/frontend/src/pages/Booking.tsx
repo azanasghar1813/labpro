@@ -304,8 +304,8 @@ export default function Booking() {
   }, []);
 
   return (
-    <div>
-      <h2>{editCaseId ? `Edit Booking — Case ${editCaseId}` : 'New Patient'}</h2>
+    <div className="bk-page">
+      {editCaseId && <h2>Edit Booking — Case {editCaseId}</h2>}
       {toast && <p className="toast ok" role="status">{toast}</p>}
       {errors.length > 0 && (
         <div className="error-box" role="alert">
@@ -313,188 +313,370 @@ export default function Booking() {
         </div>
       )}
 
-      <form onSubmit={saveBooking}>
-        <div className="card form-section">
-          <h3>Patient Details</h3>
-          <div className="form-grid">
-            <label>Search by Phone
-              <span className="inline-row">
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0300-0000001" />
-                <button type="button" className="btn-outline" onClick={() => runLookup('phone')}>Search</button>
+      <form onSubmit={saveBooking} className="bk-layout">
+        <div className="bk-main">
+          {/* PATIENT INFORMATION */}
+          <section className="bk-card">
+            <div className="bk-card-head">
+              <span className="bk-card-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+                PATIENT INFORMATION
               </span>
-            </label>
-            <label>Search by Name
-              <span className="inline-row">
-                <input value={patientName} onChange={(e) => setPatientName(e.target.value)} placeholder="Patient Name" />
-                <button type="button" className="btn-outline" onClick={() => runLookup('name')}>Search</button>
-              </span>
-            </label>
-            {lookupResults !== null && (
-              <div className="lookup-results">
-                {lookupResults.length === 0 ? (
-                  <p className="muted">No returning patient found for this {lookupKind === 'phone' ? 'phone number' : 'name'}.</p>
-                ) : (
-                  lookupResults.map((p) => (
-                    <button key={p.id} type="button" className="lookup-result" onClick={() => fillFromPatient(p)}>
-                      {p.full_name} — MRN {p.mrn}{p.phone ? ` — ${p.phone}` : ''}
-                    </button>
-                  ))
-                )}
-                <button type="button" className="quick-close" onClick={() => setLookupResults(null)}>Close</button>
-              </div>
-            )}
-            <label>Collection Point
-              <select value={collectionPointId} onChange={(e) => setCollectionPointId(e.target.value)} required>
-                <option value="">Select collection point</option>
-                {lookups?.collectionPoints.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
-            <label>Panel
-              <select value={panelId} onChange={(e) => setPanelId(e.target.value)} required>
-                <option value="">Select panel</option>
-                {lookups?.panels.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            <label>Consultant
-              <select value={consultantId} onChange={(e) => setConsultantId(e.target.value)} required>
-                <option value="">Select consultant</option>
-                {lookups?.consultants.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
-            <label>Patient Name<input value={patientName} onChange={(e) => setPatientName(e.target.value)} placeholder="Patient Name" required /></label>
-            <label>Phone<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0300-0000001" required /></label>
-            <label>WhatsApp No.<input value={whatsappNo} onChange={(e) => setWhatsappNo(e.target.value)} placeholder="0300-0000001" /></label>
-            <label>Age<input type="number" min={1} value={age} onChange={(e) => setAge(e.target.value)} placeholder="30" required /></label>
-            <label>Age Unit
-              <select value={ageUnit} onChange={(e) => setAgeUnit(e.target.value)}>
-                <option value="Y">Y</option><option value="M">M</option><option value="D">D</option>
-              </select>
-            </label>
-            <label>Gender
-              <select value={gender} onChange={(e) => setGender(e.target.value)}>
-                <option value="Male">Male</option><option value="Female">Female</option>
-              </select>
-            </label>
-            <label>Due Date &amp; Time<input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} required /></label>
-            <label>Date &amp; Time<input value={new Date().toLocaleString()} readOnly /></label>
-          </div>
+            </div>
 
-          <button type="button" className="btn-outline" onClick={() => setShowMore((s) => !s)}>
-            {showMore ? 'Hide Additional Info' : 'Show More — Additional Info'}
-          </button>
-          {showMore && (
-            <div className="form-grid" style={{ marginTop: '1rem' }}>
-              <label>CNIC No<input value={cnic} onChange={(e) => setCnic(e.target.value)} placeholder="CNIC No" /></label>
-              <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" /></label>
-              <label>Address<input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" /></label>
-              <label>Ref By<input value={refBy} onChange={(e) => setRefBy(e.target.value)} placeholder="Ref By" /></label>
-              <label>Passport<input value={passport} onChange={(e) => setPassport(e.target.value)} placeholder="Passport" /></label>
-              <label>Flight<input value={flight} onChange={(e) => setFlight(e.target.value)} placeholder="Flight" /></label>
-              <label>Ward<input value={ward} onChange={(e) => setWard(e.target.value)} placeholder="OUTDOOR" /></label>
-              <label>Status<input value="Routine" readOnly /></label>
-              <label>Patient Photo
-                <input type="file" accept="image/*" onChange={onPhoto} />
-                {patientPhoto && <img src={patientPhoto} alt="Patient" className="photo-thumb" />}
+            <div className="bk-grid-5">
+              <label className="bk-field">
+                <span>Booking Date &amp; Time <em className="req">*</em></span>
+                <input className="bk-readonly" value={new Date().toLocaleString()} readOnly />
               </label>
-              {phlebotomyEnabled && (
-                <>
-                  <label className="checkbox-row"><input type="checkbox" checked={homeSample} onChange={(e) => setHomeSample(e.target.checked)} /> Home Sample Collection</label>
-                  <label>Home Sample Address<input value={homeSampleAddress} onChange={(e) => setHomeSampleAddress(e.target.value)} placeholder="Home Sample Address" disabled={!homeSample} /></label>
-                </>
+              <label className="bk-field">
+                <span>Due Date &amp; Time <em className="req">*</em></span>
+                <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} required />
+              </label>
+              <label className="bk-field">
+                <span>Phone <em className="req">*</em></span>
+                <span className="bk-input-icon-wrap">
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xxxxxxxxx" required />
+                  <button type="button" className="bk-inline-icon-btn" onClick={() => runLookup('phone')} title="Search returning patient by phone" aria-label="Search by phone">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                  </button>
+                </span>
+              </label>
+              <label className="bk-field">
+                <span>WhatsApp</span>
+                <span className="bk-input-icon-wrap">
+                  <input value={whatsappNo} onChange={(e) => setWhatsappNo(e.target.value)} placeholder="03xxxxxxxxx" />
+                  <span className="bk-inline-icon-static" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" /></svg>
+                  </span>
+                </span>
+              </label>
+              <label className="bk-field">
+                <span>Patient Name <em className="req">*</em></span>
+                <span className="bk-input-icon-wrap">
+                  <input value={patientName} onChange={(e) => setPatientName(e.target.value)} placeholder="Full name" required />
+                  <button type="button" className="bk-inline-icon-btn" onClick={() => runLookup('name')} title="Search returning patient by name" aria-label="Search by name">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                  </button>
+                </span>
+              </label>
+
+              {lookupResults !== null && (
+                <div className="lookup-results">
+                  {lookupResults.length === 0 ? (
+                    <p className="muted" style={{ padding: '0.6rem 0.9rem', margin: 0 }}>No returning patient found for this {lookupKind === 'phone' ? 'phone number' : 'name'}.</p>
+                  ) : (
+                    lookupResults.map((p) => (
+                      <button key={p.id} type="button" className="lookup-result" onClick={() => fillFromPatient(p)}>
+                        {p.full_name} — MRN {p.mrn}{p.phone ? ` — ${p.phone}` : ''}
+                      </button>
+                    ))
+                  )}
+                  <button type="button" className="quick-close" onClick={() => setLookupResults(null)}>Close</button>
+                </div>
               )}
-              <label>Remarks<input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Remarks" /></label>
+
+              <label className="bk-field">
+                <span>Age <em className="req">*</em></span>
+                <input type="number" min={1} value={age} onChange={(e) => setAge(e.target.value)} placeholder="0" required />
+              </label>
+              <label className="bk-field">
+                <span>Age Unit <em className="req">*</em></span>
+                <select value={ageUnit} onChange={(e) => setAgeUnit(e.target.value)}>
+                  <option value="Y">Years</option>
+                  <option value="M">Months</option>
+                  <option value="D">Days</option>
+                </select>
+              </label>
+              <label className="bk-field">
+                <span>Gender <em className="req">*</em></span>
+                <select value={gender} onChange={(e) => setGender(e.target.value)}>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </label>
+              <label className="bk-field">
+                <span>CNIC</span>
+                <input value={cnic} onChange={(e) => setCnic(e.target.value)} placeholder="xxxxx-xxxxxxx-x" />
+              </label>
+              <label className="bk-field">
+                <span>Consultant <em className="req">*</em></span>
+                <select value={consultantId} onChange={(e) => setConsultantId(e.target.value)} required>
+                  <option value="">Search consultant...</option>
+                  {lookups?.consultants.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+
+              <label className="bk-field">
+                <span>Collection Point <em className="req">*</em></span>
+                <select value={collectionPointId} onChange={(e) => setCollectionPointId(e.target.value)} required>
+                  <option value="">Select collection point</option>
+                  {lookups?.collectionPoints.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="bk-field">
+                <span>Panel <em className="req">*</em></span>
+                <select value={panelId} onChange={(e) => setPanelId(e.target.value)} required>
+                  <option value="">Select panel</option>
+                  {lookups?.panels.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              <label className="bk-field">
+                <span>Address</span>
+                <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, City, Province.." />
+              </label>
+              <label className="bk-field bk-span-2">
+                <span>Note</span>
+                <input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Clinical notes..." />
+              </label>
+            </div>
+
+            <div className="bk-flags-row">
               <label className="checkbox-row"><input type="checkbox" checked={sendSlip} onChange={(e) => setSendSlip(e.target.checked)} /> Send Slip on WhatsApp</label>
               <label className="checkbox-row"><input type="checkbox" checked={printLabCopy} onChange={(e) => setPrintLabCopy(e.target.checked)} /> Print Lab Copy</label>
+              {phlebotomyEnabled && (
+                <label className="checkbox-row"><input type="checkbox" checked={homeSample} onChange={(e) => setHomeSample(e.target.checked)} /> Home Sample Collection</label>
+              )}
             </div>
-          )}
-        </div>
+            {phlebotomyEnabled && homeSample && (
+              <div className="bk-home-addr">
+                <label className="bk-field">
+                  <span>Home Sample Address</span>
+                  <input value={homeSampleAddress} onChange={(e) => setHomeSampleAddress(e.target.value)} placeholder="Home Sample Address" />
+                </label>
+              </div>
+            )}
+          </section>
 
-        <div className="card form-section">
-          <h3>Advance Search For Test</h3>
-          <input value={testQuery} onChange={(e) => setTestQuery(e.target.value)} placeholder="Search for a test…" aria-label="Advance Search For Test" />
-          {testResults.length > 0 && (
-            <div className="lookup-results">
-              {testResults.map((t) => (
-                <button key={t.id} type="button" className="lookup-result" onClick={() => addTest(t)}>
-                  {t.name} — Rs {money(t.price)} ({t.pattern})
-                </button>
-              ))}
+          {/* ADDITIONAL INFO */}
+          <section className="bk-card">
+            <div className="bk-card-head">
+              <span className="bk-card-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+                ADDITIONAL INFO
+              </span>
+              <button type="button" className="bk-toggle-pill" onClick={() => setShowMore((s) => !s)}>
+                {showMore ? '˄ Show Less' : '˅ Show More'}
+              </button>
             </div>
-          )}
-          {packageResults.length > 0 && (
-            <div className="lookup-results">
-              {packageResults.map((pkg) => (
-                <button
-                  key={`pkg-${pkg.id}`}
-                  type="button"
-                  className="lookup-result"
-                  onClick={() => {
-                    // A package adds all of its tests at once (§3.21).
-                    setSelected((prev) => {
-                      const next = [...prev];
-                      for (const t of pkg.tests) {
-                        if (!next.some((s) => s.testId === t.id)) {
-                          next.push({ testId: t.id, name: t.name, price: Number(t.price), isUrgent: false });
+
+            {showMore && (
+              <div className="bk-additional-body">
+                <div className="bk-grid-5">
+                  <label className="bk-field">
+                    <span>Email</span>
+                    <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@domain.com" />
+                  </label>
+                  <label className="bk-field">
+                    <span>Passport #</span>
+                    <input value={passport} onChange={(e) => setPassport(e.target.value)} placeholder="AA1234567" />
+                  </label>
+                  <label className="bk-field">
+                    <span>Flight #</span>
+                    <input value={flight} onChange={(e) => setFlight(e.target.value)} placeholder="PK-301" />
+                  </label>
+                  <label className="bk-field">
+                    <span>Ward</span>
+                    <select value={ward} onChange={(e) => setWard(e.target.value)}>
+                      <option value="OUTDOOR">OUTDOOR</option>
+                      <option value="INDOOR">INDOOR</option>
+                      <option value="EMERGENCY">EMERGENCY</option>
+                      <option value="ICU">ICU</option>
+                    </select>
+                  </label>
+                  <label className="bk-field">
+                    <span>Ref By</span>
+                    <input value={refBy} onChange={(e) => setRefBy(e.target.value)} placeholder="Referred by" />
+                  </label>
+                </div>
+
+                <div className="bk-photo-row">
+                  <span className="bk-photo-label">PATIENT PHOTO</span>
+                  <div className="bk-photo-box">
+                    <div className="bk-photo-preview">
+                      {patientPhoto ? (
+                        <img src={patientPhoto} alt="Patient" />
+                      ) : (
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+                      )}
+                    </div>
+                    <div className="bk-photo-btns">
+                      <label className="bk-photo-btn bk-photo-camera">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
+                        Camera
+                        <input type="file" accept="image/*" capture="environment" onChange={onPhoto} hidden />
+                      </label>
+                      <label className="bk-photo-btn">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
+                        Browse
+                        <input type="file" accept="image/*" onChange={onPhoto} hidden />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* TEST SEARCH */}
+          <section className="bk-card">
+            <div className="bk-card-head">
+              <span className="bk-card-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                TEST SEARCH
+              </span>
+            </div>
+
+            <div className="bk-test-search-wrap">
+              <input
+                className="bk-test-search-input"
+                value={testQuery}
+                onChange={(e) => setTestQuery(e.target.value)}
+                placeholder="Type test name or code..."
+                aria-label="Advance Search For Test"
+              />
+              <svg className="bk-test-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            </div>
+
+            {testResults.length > 0 && (
+              <div className="lookup-results">
+                {testResults.map((t) => (
+                  <button key={t.id} type="button" className="lookup-result" onClick={() => addTest(t)}>
+                    {t.name} — Rs {money(t.price)} ({t.pattern})
+                  </button>
+                ))}
+              </div>
+            )}
+            {packageResults.length > 0 && (
+              <div className="lookup-results">
+                {packageResults.map((pkg) => (
+                  <button
+                    key={`pkg-${pkg.id}`}
+                    type="button"
+                    className="lookup-result"
+                    onClick={() => {
+                      setSelected((prev) => {
+                        const next = [...prev];
+                        for (const t of pkg.tests) {
+                          if (!next.some((s) => s.testId === t.id)) {
+                            next.push({ testId: t.id, name: t.name, price: Number(t.price), isUrgent: false });
+                          }
                         }
-                      }
-                      return next;
-                    });
-                    setTestQuery(''); setTestResults([]); setPackageResults([]);
-                  }}
-                >
-                  📦 Package: {pkg.name} — Rs {money(pkg.totalPrice)} ({pkg.tests.length} tests: {pkg.tests.map((t) => t.name).join(', ')})
-                </button>
-              ))}
-            </div>
-          )}
-          {selected.length === 0 ? (
-            <p className="muted">No tests selected yet. Search for a test above and click it to add it.</p>
-          ) : (
-            <table className="table">
-              <thead><tr><th>Test</th><th>Charges</th><th>Discount</th><th>Net Bill</th><th>Due</th><th>Urgent</th><th>Remove</th></tr></thead>
-              <tbody>
-                {selected.map((t) => {
-                  const disc = total > 0 ? Math.round(((t.price / total) * discountAmount) * 100) / 100 : 0;
-                  const testNet = Math.round((t.price - disc) * 100) / 100;
-                  const due = net > 0 ? Math.round(((testNet / net) * balance) * 100) / 100 : 0;
-                  return (
-                    <tr key={t.testId}>
-                      <td>{t.name}</td>
-                      <td>{money(t.price)}</td>
-                      <td>{money(disc)}</td>
-                      <td>{money(testNet)}</td>
-                      <td>{money(due)}</td>
-                      <td><input type="checkbox" checked={t.isUrgent} onChange={(e) => setSelected((prev) => prev.map((s) => (s.testId === t.testId ? { ...s, isUrgent: e.target.checked } : s)))} aria-label={`Urgent ${t.name}`} /></td>
-                      <td><button type="button" className="btn-outline" onClick={() => setSelected((prev) => prev.filter((s) => s.testId !== t.testId))}>Remove</button></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+                        return next;
+                      });
+                      setTestQuery(''); setTestResults([]); setPackageResults([]);
+                    }}
+                  >
+                    📦 Package: {pkg.name} — Rs {money(pkg.totalPrice)} ({pkg.tests.length} tests: {pkg.tests.map((t) => t.name).join(', ')})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {selected.length === 0 ? (
+              <div className="bk-test-empty">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m18 2 4 4" /><path d="m17 7 3-3" /><path d="M19 9 8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5" /><path d="m9 11 4 4" /><path d="m5 19-3 3" /><path d="m14 4 6 6" /></svg>
+                <span>Search &amp; add tests above</span>
+              </div>
+            ) : (
+              <table className="table">
+                <thead><tr><th>Test</th><th>Charges</th><th>Discount</th><th>Net Bill</th><th>Due</th><th>Urgent</th><th>Remove</th></tr></thead>
+                <tbody>
+                  {selected.map((t) => {
+                    const disc = total > 0 ? Math.round(((t.price / total) * discountAmount) * 100) / 100 : 0;
+                    const testNet = Math.round((t.price - disc) * 100) / 100;
+                    const due = net > 0 ? Math.round(((testNet / net) * balance) * 100) / 100 : 0;
+                    return (
+                      <tr key={t.testId}>
+                        <td>{t.name}</td>
+                        <td>{money(t.price)}</td>
+                        <td>{money(disc)}</td>
+                        <td>{money(testNet)}</td>
+                        <td>{money(due)}</td>
+                        <td><input type="checkbox" checked={t.isUrgent} onChange={(e) => setSelected((prev) => prev.map((s) => (s.testId === t.testId ? { ...s, isUrgent: e.target.checked } : s)))} aria-label={`Urgent ${t.name}`} /></td>
+                        <td><button type="button" className="btn-outline" onClick={() => setSelected((prev) => prev.filter((s) => s.testId !== t.testId))}>Remove</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+            <div className="bk-test-count">{selected.length} test(s) selected</div>
+          </section>
         </div>
 
-        <div className="card form-section">
-          <h3>Billing</h3>
-          <div className="form-grid">
-            <label>Total Bill<input value={money(total)} readOnly /></label>
-            <label>Total Discount %<input type="number" min={0} max={100} step={0.01} value={discountPercent} onChange={(e) => setDiscountPct(Number(e.target.value))} /></label>
-            <label>Total Discount<input type="number" min={0} step={0.01} value={discountAmount} onChange={(e) => setDiscountAmt(Number(e.target.value))} /></label>
-            <label>Net Bill<input value={money(net)} readOnly /></label>
-            <label>Cash Payment / Paid<input type="number" min={0} step={0.01} value={paid} onChange={(e) => setPaid(Math.max(0, Number(e.target.value) || 0))} /></label>
-            <label>Payment Mode
-              <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
-                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
+        {/* RIGHT SIDEBAR: BILLING */}
+        <aside className="bk-sidebar">
+          <section className="bk-card">
+            <div className="bk-card-head">
+              <span className="bk-card-title">BILLING</span>
+            </div>
+
+            <div className="bk-billing-grid">
+              <label className="bk-field">
+                <span>Total Bill</span>
+                <input className="bk-readonly" value={money(total)} readOnly />
+              </label>
+              <label className="bk-field">
+                <span>Discount (Fix)</span>
+                <input type="number" min={0} step={0.01} value={discountAmount} onChange={(e) => setDiscountAmt(Number(e.target.value))} />
+              </label>
+              <label className="bk-field">
+                <span>Discount (%)</span>
+                <input type="number" min={0} max={100} step={0.01} value={discountPercent} onChange={(e) => setDiscountPct(Number(e.target.value))} />
+              </label>
+              <label className="bk-field">
+                <span>Net Bill</span>
+                <input className="bk-readonly" value={money(net)} readOnly />
+              </label>
+              <label className="bk-field">
+                <span>Paid</span>
+                <span className="bk-input-icon-wrap">
+                  <input type="number" min={0} step={0.01} value={paid} onChange={(e) => setPaid(Math.max(0, Number(e.target.value) || 0))} />
+                  <button
+                    type="button"
+                    className="bk-inline-icon-btn"
+                    title="Pay full Net Bill"
+                    aria-label="Pay full Net Bill"
+                    onClick={() => setPaid(net)}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></svg>
+                  </button>
+                </span>
+              </label>
+              <label className="bk-field">
+                <span>Balance</span>
+                <input className="bk-readonly" value={money(balance)} readOnly />
+              </label>
+              <label className="bk-field">
+                <span>Payment Mode</span>
+                <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
+                  {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>
+              <label className="bk-field">
+                <span>Due Received</span>
+                <input className="bk-readonly" value="0.00" readOnly />
+              </label>
+            </div>
+
+            <label className="bk-field" style={{ marginTop: '0.65rem', marginBottom: 0 }}>
+              <span>Reason (Optional)</span>
+              <input value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} placeholder="Why discount?" />
             </label>
-            <label>Discount Reason<input value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} placeholder="Discount Reason" /></label>
-            <label>Balance<input value={money(balance)} readOnly /></label>
+          </section>
+
+          <div className="bk-card bk-actions-card">
+            <button type="submit" className="bk-save-btn" disabled={busy}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
+              {busy ? 'Saving…' : 'Save Booking'}
+            </button>
+            <button type="button" className="bk-reset-btn" onClick={clearForm}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
+              Reset Form
+            </button>
           </div>
-          <div className="form-actions">
-            <button type="button" className="btn-outline" onClick={clearForm}>Clear Form</button>
-            <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Booking'}</button>
-          </div>
-        </div>
+        </aside>
       </form>
 
       {saved && (
