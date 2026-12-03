@@ -3817,12 +3817,94 @@ html[data-theme="dark"] .ar-tabs-card,
 html[data-theme="dark"] .ar-empty-box,
 html[data-theme="dark"] .qs-table-card,
 html[data-theme="dark"] .dash-card,
+html[data-theme="dark"] .dash-panel,
+html[data-theme="dark"] .lab-hero-header,
+html[data-theme="dark"] .agent-mini-card,
 html[data-theme="dark"] .filter-bar,
-html[data-theme="dark"] .login-card {
-  background: #111827;
-  border-color: #1f2937;
+html[data-theme="dark"] .bk-card,
+html[data-theme="dark"] .bk-photo-preview,
+html[data-theme="dark"] .bk-photo-camera,
+html[data-theme="dark"] .display-zoom-box,
+html[data-theme="dark"] .history-box,
+html[data-theme="dark"] .slip-copy,
+html[data-theme="dark"] .wa-box,
+html[data-theme="dark"] .report-preview,
+html[data-theme="dark"] .perm-fieldset,
+html[data-theme="dark"] .sig-preview,
+html[data-theme="dark"] .pagination,
+html[data-theme="dark"] .qs-modal,
+html[data-theme="dark"] .qs-top,
+html[data-theme="dark"] .center-page,
+html[data-theme="dark"] .login-card,
+html[data-theme="dark"] .login-split-card,
+html[data-theme="dark"] .login-type-card {
+  background: #111827 !important;
+  border-color: #1f2937 !important;
   color: #e2e8f0;
   box-shadow: 0 8px 28px rgba(2, 6, 23, 0.45);
+}
+
+html[data-theme="dark"] .bk-empty-tests,
+html[data-theme="dark"] .bk-test-empty,
+html[data-theme="dark"] .bk-dashed-box,
+html[data-theme="dark"] [class*="bk-"] .muted {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .bk-card-title,
+html[data-theme="dark"] .bk-section-title,
+html[data-theme="dark"] .bk-header,
+html[data-theme="dark"] .lab-hero-header h1,
+html[data-theme="dark"] .lab-hero-header h2,
+html[data-theme="dark"] .dash-panel h3 {
+  color: #a5b4fc;
+}
+
+html[data-theme="dark"] .bk-toggle-pill,
+html[data-theme="dark"] .bk-photo-btn,
+html[data-theme="dark"] .bk-reset-btn,
+html[data-theme="dark"] .pill-info-btn,
+html[data-theme="dark"] .chip,
+html[data-theme="dark"] .rte-toolbar,
+html[data-theme="dark"] .rte-toolbar button,
+html[data-theme="dark"] .rte-toolbar select {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .bk-photo-btn:hover,
+html[data-theme="dark"] .bk-reset-btn:hover,
+html[data-theme="dark"] .bk-toggle-pill:hover,
+html[data-theme="dark"] .login-type-card:hover:not(.active) {
+  background: #283548 !important;
+  border-color: #475569 !important;
+}
+
+html[data-theme="dark"] .rte-body {
+  background: #0f172a !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .lookup-results {
+  background: #111827 !important;
+  border-color: #334155 !important;
+  box-shadow: 0 14px 32px rgba(2, 6, 23, 0.65);
+}
+
+html[data-theme="dark"] button.lookup-result {
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] button.lookup-result:hover {
+  background: #1e293b !important;
+  color: #a5b4fc;
+}
+
+html[data-theme="dark"] .sr-stat {
+  background: #0f172a !important;
+  border-color: #1e293b !important;
 }
 
 html[data-theme="dark"] h1,
@@ -3851,8 +3933,8 @@ html[data-theme="dark"] .qs-count {
 html[data-theme="dark"] .exp-kpi-card,
 html[data-theme="dark"] .sr-summary-strip,
 html[data-theme="dark"] .sr-summary-item {
-  background: #0f172a;
-  border-color: #1e293b;
+  background: #0f172a !important;
+  border-color: #1e293b !important;
 }
 
 html[data-theme="dark"] .exp-kpi-label,
@@ -3915,10 +3997,30 @@ html[data-theme="dark"] textarea,
 html[data-theme="dark"] .qs-input,
 html[data-theme="dark"] .field input,
 html[data-theme="dark"] .field select,
-html[data-theme="dark"] .field textarea {
+html[data-theme="dark"] .field textarea,
+html[data-theme="dark"] .form-grid select,
+html[data-theme="dark"] .filter-grid select,
+html[data-theme="dark"] .pagination-controls select,
+html[data-theme="dark"] .bk-test-search-input,
+html[data-theme="dark"] .login-form input {
   background: #0f172a;
   border-color: #334155;
   color: #f1f5f9;
+}
+
+html[data-theme="dark"] .bk-readonly,
+html[data-theme="dark"] input[readonly],
+html[data-theme="dark"] input:read-only,
+html[data-theme="dark"] input:disabled,
+html[data-theme="dark"] select:disabled {
+  background: #162032 !important;
+  border-color: #293548 !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] input[type="checkbox"],
+html[data-theme="dark"] input[type="radio"] {
+  accent-color: #6366f1;
 }
 
 html[data-theme="dark"] input::placeholder,
