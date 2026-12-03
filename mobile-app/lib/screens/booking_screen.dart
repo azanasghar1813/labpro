@@ -292,7 +292,7 @@ class _BookingScreenState extends State<BookingScreen> {
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(
                       labelText: 'Phone *',
-                      hintText: '0300-0000001',
+                      hintText: '0300-6761503',
                       border: OutlineInputBorder(),
                     ),
                     textInputAction: TextInputAction.next,
@@ -306,7 +306,7 @@ class _BookingScreenState extends State<BookingScreen> {
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(
                       labelText: 'WhatsApp No. (optional)',
-                      hintText: '0300-0000001',
+                      hintText: '0300-6761503',
                       border: OutlineInputBorder(),
                     ),
                     validator: (v) =>

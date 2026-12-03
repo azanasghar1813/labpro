@@ -1696,7 +1696,7 @@ router.get('/subscription', requirePermission('Dashboard'), async (req, res, nex
   try {
     const [[lab]] = await pool.query('SELECT id, name, created_at FROM labs WHERE id = ?', [labIdOf(req)]);
     res.json({
-      labName: lab?.name || 'Tayyah Medical Store',
+      labName: lab?.name || 'Tayyaba Medical Centre & Clinical Laboratory',
       status: 'Active',
       expiresAt: null,
       message: 'No subscription expiry is configured for this installation (self-hosted licence). The subscription is active.',

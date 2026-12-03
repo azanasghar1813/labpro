@@ -140,7 +140,7 @@ export default function Operators() {
             {operators.map((op, i) => (
               <tr key={op.id}>
                 <td>{i + 1}</td>
-                <td>Tayyaba Medical Store and Laboratory</td>
+                <td>Tayyaba Medical Centre &amp; Clinical Laboratory</td>
                 <td>{op.role}</td>
                 <td>{op.name}</td>
                 <td>
@@ -172,7 +172,7 @@ export default function Operators() {
               <input value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder="Designation" />
             </label>
             <label>Contact
-              <input value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} placeholder="0300-0000000" />
+              <input value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} placeholder="03XX-XXXXXXX" />
             </label>
             <label>Role
               <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>

@@ -37,7 +37,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 480,
     height: 460,
-    title: 'LabPro Local Agent — Tayyaba Medical Store & Laboratory',
+    title: 'LabPro Local Agent — Tayyaba Medical Centre & Clinical Laboratory',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

@@ -90,7 +90,7 @@ async function cloudLogin() {
   const res = await fetchWithTimeout(`${CLOUD_API_URL}/api/v3/Auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ userid: SYNC_USER, password: SYNC_PASSWORD, labname: 'Tayyah Medical Store', machineName: 'offline-sync', loginType: 'Lab' }),
+    body: JSON.stringify({ userid: SYNC_USER, password: SYNC_PASSWORD, labname: 'Tayyaba Medical Centre & Clinical Laboratory', machineName: 'offline-sync', loginType: 'Lab' }),
   });
   const body = await res.json().catch(() => ({}));
   const token = body.token || body.accessToken || (body.data && body.data.token);

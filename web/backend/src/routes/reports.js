@@ -81,7 +81,7 @@ async function loadCase(param, labId) {
 async function loadLab(labId) {
   const [[lab]] = await pool.query('SELECT * FROM labs WHERE id = ?', [labId]);
   // Fallback row when the lab is missing (never happens in practice).
-  return lab || { name: 'Tayyah Medical Store', allow_print_with_balance: 1, show_header: 1, show_footer: 1, show_signature: 1, show_contact_info: 1, show_barcode: 1, print_with_balance: 1, default_slip_template: 1, default_report_template: 1, margin_top: 0.5, margin_bottom: 0.5, margin_left: 0.5, margin_right: 0.5, report_font_size: 11, thermal_slip: 0 };
+  return lab || { name: 'Tayyaba Medical Centre & Clinical Laboratory', phone: '0300-6761503', allow_print_with_balance: 1, show_header: 1, show_footer: 1, show_signature: 1, show_contact_info: 1, show_barcode: 1, print_with_balance: 1, default_slip_template: 1, default_report_template: 1, margin_top: 0.5, margin_bottom: 0.5, margin_left: 0.5, margin_right: 0.5, report_font_size: 11, thermal_slip: 0 };
 }
 
 // Lab settings shared by slip/report JSON + PDFs (§3.15 Report/Slip tabs).

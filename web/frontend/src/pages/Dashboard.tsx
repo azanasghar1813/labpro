@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, getActiveApiBase, LOCAL_AGENT_API } from '../api';
+import { api, LOCAL_AGENT_API } from '../api';
 import WhatsAppInstallModal from '../components/WhatsAppInstallModal';
 
 interface Summary {
@@ -41,7 +41,6 @@ async function probeAgent(url: string, timeoutMs = 2000): Promise<{ state: Agent
 export const PRINTING_AGENT_URL =
   'https://installer.pathcaresoft.com/pathcare_installers/printer_agent/Printing Agent.exe';
 
-interface LabInfo { name: string; slogan?: string | null; logoUrl?: string | null; phone?: string | null; email?: string | null; address?: string | null }
 interface StockWarning { id: number; name: string; balance: number; expireDate: string | null; warnings: string[] }
 interface DownloadItem { name: string; version: string; url: string | null; qrDataUrl?: string | null }
 interface DownloadsManifest {
@@ -52,7 +51,6 @@ interface DownloadsManifest {
 
 export default function Dashboard() {
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [lab, setLab] = useState<LabInfo | null>(null);
   const [loadError, setLoadError] = useState('');
   const [whatsapp, setWhatsapp] = useState<AgentState>('checking');
   const [whatsappDetail, setWhatsappDetail] = useState('');
@@ -71,10 +69,6 @@ export default function Dashboard() {
   const [stockWarnings, setStockWarnings] = useState<StockWarning[]>([]);
 
   useEffect(() => {
-    api
-      .get<LabInfo>('/lab-settings')
-      .then(setLab)
-      .catch(() => setLab(null));
     api
       .get<Summary>('/dashboard/summary')
       .then(setSummary)
@@ -155,25 +149,6 @@ export default function Dashboard() {
 
   return (
     <div className="dashboard-page">
-      <div className="lab-hero-header">
-        {lab?.logoUrl && (
-          <img
-            src={lab.logoUrl.startsWith('http') ? lab.logoUrl : `${getActiveApiBase()}${lab.logoUrl}`}
-            alt="Lab logo"
-            className="lab-hero-logo"
-          />
-        )}
-        <div className="lab-hero-text">
-          <h2>{lab?.name ?? 'Tayyaba Medical Store and Laboratory'}</h2>
-          <p className="lab-hero-slogan">{lab?.slogan ?? 'We Provide Quality and Economy Together'}</p>
-          {(lab?.phone || lab?.email || lab?.address) && (
-            <p className="lab-hero-meta">
-              {[lab?.address, lab?.phone ? `Phone: ${lab.phone}` : '', lab?.email].filter(Boolean).join('  ·  ')}
-            </p>
-          )}
-        </div>
-      </div>
-
       {loadError && <p className="error-box error">{loadError}</p>}
 
       {stockWarnings.length > 0 && (

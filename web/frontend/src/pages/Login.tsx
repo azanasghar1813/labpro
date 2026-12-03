@@ -95,17 +95,7 @@ export default function Login() {
               <div className="login-hero-top">
                 <div className="login-hero-brand">
                   <div className="login-hero-logo" aria-hidden="true">
-                    <svg width="34" height="34" viewBox="0 0 36 36" fill="none">
-                      <defs>
-                        <linearGradient id="labpro-grad" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-                          <stop offset="0%" stopColor="#7dd3fc" />
-                          <stop offset="100%" stopColor="#38bdf8" />
-                        </linearGradient>
-                      </defs>
-                      <path d="M5 24.5C7 29.5 14 32 22 29.5C27.5 27.8 31 23.5 31.5 19" stroke="url(#labpro-grad)" strokeWidth="2.4" strokeLinecap="round" opacity="0.9" />
-                      <path d="M14 5h8M15.5 5v6.5l-5.8 9.8A2.8 2.8 0 0 0 12.1 25.5h11.8a2.8 2.8 0 0 0 2.4-4.2l-5.8-9.8V5" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                      <path d="M18 15.2c1.6 2 2.4 3.4 2.4 4.5a2.4 2.4 0 1 1-4.8 0c0-1.1.8-2.5 2.4-4.5Z" fill="#38bdf8" />
-                    </svg>
+                    <img src="/logo.png" alt="" className="login-hero-logo-img" />
                   </div>
                   <div>
                     <div className="login-hero-name">
@@ -114,7 +104,7 @@ export default function Login() {
                     <div className="login-hero-sub">Laboratory Management System</div>
                   </div>
                 </div>
-                <p className="login-hero-lab">Tayyaba Medical Store &amp; Laboratory</p>
+                <p className="login-hero-lab">Tayyaba Medical Centre &amp; Clinical Laboratory</p>
               </div>
 
               <div className="login-hero-copy">
@@ -269,7 +259,7 @@ export default function Login() {
         </div>
 
         <footer className="login-footer">
-          © 2026 <strong>LabPro</strong> by <a href="https://azanasghar.me" target="_blank" rel="noreferrer">azanasghar.me</a> · Tayyaba Medical Store and Laboratory
+          © 2026 <strong>LabPro</strong> by <a href="https://azanasghar.me" target="_blank" rel="noreferrer">azanasghar.me</a> · Tayyaba Medical Centre &amp; Clinical Laboratory
         </footer>
       </div>
 
@@ -281,11 +271,11 @@ export default function Login() {
               <button type="button" className="login-help-close" onClick={() => setShowHelp(false)} aria-label="Close">×</button>
             </div>
             <div className="login-help-section">
-              <h3>Tayyaba Medical Store and Laboratory</h3>
+              <h3>Tayyaba Medical Centre &amp; Clinical Laboratory</h3>
               <p className="muted small">For patient reports, test bookings, or reception assistance, please contact the laboratory desk.</p>
               <div className="login-help-row">
                 <span>Lab Phone:</span>
-                <a href="tel:03006761503">03006761503</a>
+                <a href="tel:03006761503">0300-6761503</a>
               </div>
             </div>
             <div className="login-help-divider" />

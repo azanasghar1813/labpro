@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { getConnectionMode, subscribeConnectionMode, type ConnectionMode } from '../api';
+import { api, getConnectionMode, subscribeConnectionMode, type ConnectionMode } from '../api';
 import QuickSearchModal from './QuickSearchModal';
 
 const MENU: { to: string; label: string; permission: string; icon: string }[] = [
@@ -118,8 +118,20 @@ export default function Layout({ children }: { children: ReactNode }) {
   );
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [connMode, setConnMode] = useState<ConnectionMode>(getConnectionMode());
+  const [labName, setLabName] = useState('Tayyaba Medical Centre & Clinical Laboratory');
 
   useEffect(() => subscribeConnectionMode(setConnMode), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ name?: string }>('/lab-settings')
+      .then((d) => {
+        if (!cancelled && d?.name) setLabName(d.name);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -146,11 +158,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <aside className={collapsed ? 'sidebar collapsed' : 'sidebar'}>
         <div className="brand">
           <span className="brand-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 3h6" />
-              <path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 19.5h9.6a2 2 0 0 0 1.7-3L14 9V3" />
-              <path d="M7.5 14.5h9" />
-            </svg>
+            <img src="/logo.png" alt="" className="brand-logo-img" />
           </span>
           <span className="brand-text">Lab<span className="brand-accent">Pro</span></span>
           <button
@@ -218,7 +226,9 @@ export default function Layout({ children }: { children: ReactNode }) {
               <line x1="3" y1="18" x2="21" y2="18" />
             </svg>
           </button>
-          <span className="topbar-title">LabPro</span>
+          <div className="topbar-brand">
+            <span className="topbar-title" title={labName}>{labName}</span>
+          </div>
 
           <div className="topbar-right">
             <span

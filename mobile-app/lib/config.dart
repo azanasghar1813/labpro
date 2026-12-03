@@ -24,7 +24,7 @@ class ApiConfig {
 
   /// Lab / product branding shown in the UI.
   static const String appTitle = 'TayyahLab Pro';
-  static const String labName = 'Tayyah Medical Store';
+  static const String labName = 'Tayyaba Medical Centre & Clinical Laboratory';
 
   /// Login types accepted by POST /api/v3/Auth/login (same as the web app).
   /// Lab and Patient are real logins; Reference / Panel / Support have no

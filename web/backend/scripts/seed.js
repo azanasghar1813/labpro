@@ -1213,22 +1213,24 @@ async function main() {
   // labs has no unique key on name, so check first (keeps re-runs idempotent).
   // Rebrand (Phase 3): an older database still holds the seed lab under
   // its old name — rename it in place so a re-seed fixes the live DB too.
-  await pool.query("UPDATE labs SET name = 'Tayyah Medical Store' WHERE name = 'Demo Lab'");
-  let [[lab]] = await pool.query("SELECT id FROM labs WHERE name = 'Tayyah Medical Store' ORDER BY id LIMIT 1");
+  await pool.query(
+    "UPDATE labs SET name = 'Tayyaba Medical Centre & Clinical Laboratory', phone = CASE WHEN phone IS NULL OR phone = '' OR phone = '0300-0000000' THEN '0300-6761503' ELSE phone END WHERE name IN ('Demo Lab', 'Tayyah Medical Store', 'Tayyaba Medical Store and Laboratory')",
+  );
+  let [[lab]] = await pool.query("SELECT id FROM labs WHERE name = 'Tayyaba Medical Centre & Clinical Laboratory' ORDER BY id LIMIT 1");
   if (!lab) {
     await pool.query(
       `INSERT INTO labs (name, slogan, phone, welcome_message, report_ready_message)
-       VALUES ('Tayyah Medical Store', 'We Provide Quality and Economy Together', '0300-0000000',
+       VALUES ('Tayyaba Medical Centre & Clinical Laboratory', 'We Provide Quality and Economy Together', '0300-6761503',
          'Dear {patient_name} ({age_gender}) Thank you for visiting us. Total Bill: {total_bill} Discount: {discount} Net Bill: {net_bill} Paid: {paid} Balance: {balance}',
          'Dear {patient_name} Your report is ready. View it here: {report_link}')`,
     );
-    [[lab]] = await pool.query("SELECT id FROM labs WHERE name = 'Tayyah Medical Store' ORDER BY id LIMIT 1");
+    [[lab]] = await pool.query("SELECT id FROM labs WHERE name = 'Tayyaba Medical Centre & Clinical Laboratory' ORDER BY id LIMIT 1");
   }
   const labId = lab.id;
 
   for (const cp of [
-    { name: 'DEMO', contact: '0300-0000000', address: 'Demo Address' },
-    { name: 'DEMO Lab', contact: '0300-1111111', address: 'DEMO Lab' },
+    { name: 'DEMO', contact: '0300-6761503', address: 'Main Branch' },
+    { name: 'DEMO Lab', contact: '0300-6761503', address: 'Main Lab' },
   ]) {
     await pool.query(
       `INSERT INTO collection_points (lab_id, name, contact, address) VALUES (?,?,?,?)
@@ -1241,7 +1243,7 @@ async function main() {
     `INSERT INTO panels (lab_id, name, contact, address, email, print_rates, is_cash_panel)
      VALUES (?,?,?,?,?,?,1)
      ON DUPLICATE KEY UPDATE contact = VALUES(contact), email = VALUES(email)`,
-    [labId, 'DEMO', '000-000000', 'N/A', 'info@pathcaresoft.com', 'Nothing'],
+    [labId, 'DEMO', '0300-6761503', 'N/A', 'info@pathcaresoft.com', 'Nothing'],
   );
 
   for (const name of CONSULTANTS) {
