@@ -22,6 +22,7 @@
 // matches it exactly (see offline-pc-app/printing-agent/README.md).
 // The agent's real response is always reported, never a fake success.
 const express = require('express');
+const crypto = require('crypto');
 const { writeOutbox, writeCaseOutbox } = require('../outbox');
 const fs = require('fs');
 const path = require('path');
@@ -33,6 +34,98 @@ const { pool } = require('../db');
 const { authenticate, loadPermissions, requirePermission, requireAnyPermission } = require('../middleware/auth');
 
 const router = express.Router();
+
+// Resolve a case by its public string case_id (for QR-code / online-report access).
+async function loadCasePublicByCaseId(caseId) {
+  const [rows] = await pool.query(
+    `SELECT c.*, p.id AS patient_id, p.mrn, p.patient_number, p.full_name, p.phone,
+            p.whatsapp_no, p.age, p.age_unit, p.gender, p.cnic, p.email, p.address,
+            cp.name AS collection_point, pn.name AS panel, co.name AS consultant,
+            s.doctor_name AS signature_doctor, s.qualifications AS signature_qualifications
+     FROM cases c
+     JOIN patients p ON p.id = c.patient_id
+     LEFT JOIN collection_points cp ON cp.id = c.collection_point_id
+     LEFT JOIN panels pn ON pn.id = c.panel_id
+     LEFT JOIN consultants co ON co.id = c.consultant_id
+     LEFT JOIN signatures s ON s.id = c.signature_id
+     WHERE c.case_id = ?
+     LIMIT 1`,
+    [String(caseId || '').trim()],
+  );
+  return rows[0] || null;
+}
+
+async function sendReportPdf(res, data, c, query) {
+  const opts = {
+    showHeader: query.showHeader !== undefined ? query.showHeader !== '0' : data.lab.showHeader,
+    showFooter: query.showFooter !== undefined ? query.showFooter !== '0' : data.lab.showFooter,
+    showSignature: query.showSignature !== undefined ? query.showSignature !== '0' : data.lab.showSignature,
+    showStamps: query.showStamps === '1',
+    showHistory: query.showHistory !== '0',
+  };
+  const pdf = await buildReportPdf(data, opts);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="report-${c.case_id}.pdf"`);
+  res.setHeader('Content-Length', pdf.length);
+  res.send(pdf);
+}
+
+// Cryptographic HMAC token per case so QR links cannot be guessed by
+// incrementing Case IDs. Uses config.jwt.secret (22-char base64url = 132 bits).
+function signReportToken(caseId) {
+  return crypto
+    .createHmac('sha256', config.jwt.secret)
+    .update(`online-report:${String(caseId)}`)
+    .digest('base64url')
+    .slice(0, 22);
+}
+
+function verifyReportToken(caseId, token) {
+  if (!token || typeof token !== 'string') return false;
+  const expected = signReportToken(caseId);
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(token.trim(), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// Public QR-code / online-report endpoints (no login required, protected by
+// per-case cryptographic HMAC token so nobody can guess another patient's URL).
+router.get('/public/online-report/:caseId', async (req, res, next) => {
+  try {
+    const c = await loadCasePublicByCaseId(req.params.caseId);
+    if (!c) return res.status(404).json({ error: 'Not Found', message: 'Report not found for this Case ID.' });
+    if (!verifyReportToken(c.case_id, req.query.token)) {
+      return res.status(400).json({
+        error: 'Invalid Report Link',
+        message: 'Invalid or missing security token. Please scan the QR code printed on your slip or report.',
+      });
+    }
+    const lab = await loadLab(c.lab_id);
+    const tests = await loadCaseTests(c.id);
+    res.json(await reportData(lab, c, tests, 'Online Portal'));
+  } catch (err) { next(err); }
+});
+
+router.get('/public/online-report/:caseId/pdf', async (req, res, next) => {
+  try {
+    const c = await loadCasePublicByCaseId(req.params.caseId);
+    if (!c) return res.status(404).json({ error: 'Not Found', message: 'Report not found for this Case ID.' });
+    if (!verifyReportToken(c.case_id, req.query.token)) {
+      return res.status(400).json({
+        error: 'Invalid Report Link',
+        message: 'Invalid or missing security token. Please scan the QR code printed on your slip or report.',
+      });
+    }
+    const lab = await loadLab(c.lab_id);
+    const tests = await loadCaseTests(c.id);
+    const data = await reportData(lab, c, tests, 'Online Portal');
+    if (!data.ready) return res.status(400).json({ error: 'Bad Request', message: 'No Test Ready to Print' });
+    const blocked = printBlock(lab, c);
+    if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
+    await sendReportPdf(res, data, c, req.query);
+  } catch (err) { next(err); }
+});
+
 router.use(authenticate, loadPermissions);
 
 const PAYMENT_MODES = ['Cash', 'Bank', 'JazzCash', 'Easypaisa', 'Bank Account', 'Card', 'Cheque', 'Online'];
@@ -53,7 +146,8 @@ function fmtDT(d) {
 // .env for any other deployment.
 function reportUrl(caseId) {
   const base = (config.publicAppUrl || 'http://localhost:4173').replace(/\/$/, '');
-  return `${base}/online-report?case=${encodeURIComponent(caseId)}`;
+  const token = signReportToken(caseId);
+  return `${base}/online-report?case=${encodeURIComponent(caseId)}&token=${encodeURIComponent(token)}`;
 }
 
 // ---- shared loaders --------------------------------------------------------
@@ -368,12 +462,24 @@ router.get('/cases/:id/slip', requirePermission('Search'), async (req, res, next
   } catch (err) { next(err); }
 });
 
+function canViewCaseReport(req, c) {
+  if (req.user.kind === 'patient') {
+    return c.patient_id === req.user.id;
+  }
+  const perms = req.user.permissions || [];
+  return perms.includes('Result Entry') || perms.includes('Reports');
+}
+
 // GET /cases/:id/report — JSON data for the Report Preview modal.
-router.get('/cases/:id/report', requireAnyPermission('Result Entry', 'Reports'), async (req, res, next) => {
+// Accessible by staff (Result Entry / Reports) and by a logged-in Patient for their own cases.
+router.get('/cases/:id/report', async (req, res, next) => {
   try {
     const lab = await loadLab(req.user.lab_id);
     const c = await loadCase(req.params.id, req.user.lab_id);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
+    if (!canViewCaseReport(req, c)) {
+      return res.status(403).json({ error: 'Forbidden', message: 'You do not have permission to view this report.' });
+    }
     const tests = await loadCaseTests(c.id);
     res.json(await reportData(lab, c, tests, req.user.userid));
   } catch (err) { next(err); }
@@ -673,30 +779,20 @@ router.get('/cases/:id/slip.pdf', requirePermission('Search'), async (req, res, 
 
 // GET /cases/:id/report.pdf — server-side report PDF (works with no agent).
 // Query: showHeader=1, showFooter=1, showStamps=0/1, showHistory=1.
-router.get('/cases/:id/report.pdf', requireAnyPermission('Result Entry', 'Reports'), async (req, res, next) => {
+router.get('/cases/:id/report.pdf', async (req, res, next) => {
   try {
     const lab = await loadLab(req.user.lab_id);
     const c = await loadCase(req.params.id, req.user.lab_id);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
+    if (!canViewCaseReport(req, c)) {
+      return res.status(403).json({ error: 'Forbidden', message: 'You do not have permission to download this report.' });
+    }
     const tests = await loadCaseTests(c.id);
     const data = await reportData(lab, c, tests, req.user.userid);
     if (!data.ready) return res.status(400).json({ error: 'Bad Request', message: 'No Test Ready to Print' });
     const blocked = printBlock(lab, c);
     if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
-    // Query params override the lab's Report tab settings; when absent
-    // the lab settings decide (Show Header / Footer / Signature).
-    const opts = {
-      showHeader: req.query.showHeader !== undefined ? req.query.showHeader !== '0' : data.lab.showHeader,
-      showFooter: req.query.showFooter !== undefined ? req.query.showFooter !== '0' : data.lab.showFooter,
-      showSignature: req.query.showSignature !== undefined ? req.query.showSignature !== '0' : data.lab.showSignature,
-      showStamps: req.query.showStamps === '1',
-      showHistory: req.query.showHistory !== '0',
-    };
-    const pdf = await buildReportPdf(data, opts);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="report-${c.case_id}.pdf"`);
-    res.setHeader('Content-Length', pdf.length);
-    res.send(pdf);
+    await sendReportPdf(res, data, c, req.query);
   } catch (err) { next(err); }
 });
 

@@ -39,6 +39,12 @@ import Phlebotomy from './pages/Phlebotomy';
 import Subscription from './pages/Subscription';
 import type { ReactNode } from 'react';
 
+function OnlineReportRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="center-page">Loading…</div>;
+  return user ? <Layout><PatientReport /></Layout> : <PatientReport />;
+}
+
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="center-page">Loading…</div>;
@@ -120,16 +126,7 @@ export default function App() {
       <Route path="/signature" element={<Gated permission="Signature"><SignaturePage /></Gated>} />
       <Route path="/lab-setting" element={<Gated permission="Lab Setting"><LabSetting /></Gated>} />
       <Route path="/password" element={<Gated permission="Password"><ChangePassword /></Gated>} />
-      <Route
-        path="/online-report"
-        element={
-          <RequireAuth>
-            <Layout>
-              <PatientReport />
-            </Layout>
-          </RequireAuth>
-        }
-      />
+      <Route path="/online-report" element={<OnlineReportRoute />} />
       <Route path="/" element={<Navigate to="/home" replace />} />
       {/* No catch-all to a placeholder page: unknown routes go home. */}
       <Route path="*" element={<Navigate to="/home" replace />} />
