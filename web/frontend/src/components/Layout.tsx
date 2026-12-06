@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { api, getConnectionMode, subscribeConnectionMode, type ConnectionMode } from '../api';
 import QuickSearchModal from './QuickSearchModal';
+import ErrorBanner from './ErrorBanner';
 
 interface MenuItem {
   to: string;
@@ -427,7 +428,10 @@ export default function Layout({ children }: { children: ReactNode }) {
             </button>
           </div>
         </header>
-        <main className="content">{children}</main>
+        <main className="content">
+          <ErrorBanner />
+          {children}
+        </main>
       </div>
 
       {showQuickSearch && <QuickSearchModal onClose={() => setShowQuickSearch(false)} />}

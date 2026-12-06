@@ -138,6 +138,53 @@ function logoutEverywhere(): void {
   if (window.location.pathname !== '/login') window.location.assign('/login');
 }
 
+export interface AppDiagnosticError {
+  id: string;
+  screen: string;
+  method: string;
+  endpoint: string;
+  status: number;
+  message: string;
+  hint?: string | null;
+  timestamp: string;
+}
+
+const errorListeners = new Set<(err: AppDiagnosticError) => void>();
+export function subscribeAppErrors(fn: (err: AppDiagnosticError) => void): () => void {
+  errorListeners.add(fn);
+  return () => { errorListeners.delete(fn); };
+}
+
+function defaultHint(status: number): string {
+  if (status === 0) return 'Could not reach the server. Check your internet connection or verify that the backend is online.';
+  if (status === 400) return 'Check the required fields or values entered on this screen.';
+  if (status === 403) return 'Your account lacks the required permission for this action (check Admin → Operators).';
+  if (status === 404) return 'The requested record or API endpoint was not found.';
+  if (status >= 500) return 'Server/database error. Check backend logs or run database migrations.';
+  return 'Please review the input and try again.';
+}
+
+function emitDiagnostic(
+  method: string,
+  endpoint: string,
+  status: number,
+  message: string,
+  hint?: string | null,
+): void {
+  if (typeof window === 'undefined') return;
+  const item: AppDiagnosticError = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    screen: window.location.pathname,
+    method: method.toUpperCase(),
+    endpoint,
+    status,
+    message,
+    hint: hint || defaultHint(status),
+    timestamp: new Date().toISOString(),
+  };
+  for (const fn of errorListeners) fn(item);
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -147,21 +194,36 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || 'GET').toUpperCase();
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(init.headers as Record<string, string>) };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetchWithFailover(path, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetchWithFailover(path, { ...init, headers });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Network error reaching server.';
+    emitDiagnostic(method, path, 0, msg);
+    throw err;
+  }
   if (res.status === 401) {
     logoutEverywhere();
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
   }
   if (res.status === 403) {
     const data = await res.json().catch(() => ({}));
+    const msg = (data as { message?: string }).message || 'You do not have permission to do that.';
+    emitDiagnostic(method, path, 403, msg);
     if (typeof window !== 'undefined') window.location.assign('/forbidden');
-    throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
+    throw new ApiError(403, msg);
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, (body as { message?: string }).message || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const b = body as { message?: string; diagnostic?: { hint?: string | null } };
+    const msg = b.message || `Request failed (${res.status})`;
+    emitDiagnostic(method, path, res.status, msg, b.diagnostic?.hint);
+    throw new ApiError(res.status, msg);
+  }
   return body as T;
 }
 

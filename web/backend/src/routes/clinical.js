@@ -892,7 +892,7 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
     // invoke parameter now has a value is evaluated server-side and the
     // derived parameter's value is stored with the results.
     let derived = [];
-    if (ct.pattern === 'Collection') {
+    if (ct.pattern === 'Collection' && subs.length > 0) {
       derived = await applyFormulas(conn, ct.id, ct.test_id, ct.age, ct.gender);
     }
     const status = await refreshCaseStatus(conn, ct.case_id, ct.lab_id);
