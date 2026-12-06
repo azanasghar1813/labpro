@@ -72,7 +72,7 @@ async function getSkipVerification(labId) {
 // Shared by refreshCaseStatus, isAwaitingVerification and the LIS import
 // in phase5.js — one definition so the three copies cannot drift apart.
 const COLLECTION_RESULTED =
-  `(SELECT COUNT(*) FROM sub_tests st WHERE st.test_id = ct.test_id) > 0 AND (SELECT COUNT(DISTINCT r.sub_test_id) FROM case_results r WHERE r.case_test_id = ct.id) >= (SELECT COUNT(*) FROM sub_tests st WHERE st.test_id = ct.test_id)`;
+  `(((SELECT COUNT(*) FROM sub_tests st WHERE st.test_id = ct.test_id) > 0 AND (SELECT COUNT(DISTINCT r.sub_test_id) FROM case_results r WHERE r.case_test_id = ct.id) >= (SELECT COUNT(*) FROM sub_tests st WHERE st.test_id = ct.test_id)) OR ((SELECT COUNT(*) FROM sub_tests st WHERE st.test_id = ct.test_id) = 0 AND ct.result_value IS NOT NULL))`;
 
 // After results change, recompute a case's status from its tests:
 // every test resulted -> READY when Skip Verification is ON, otherwise the
@@ -821,15 +821,18 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
       await writeCaseOutbox(conn, ct.case_id, 'UPDATE');
     }
 
-    if (ct.pattern === 'Collection') {
+    const [subs] = ct.pattern === 'Collection'
+      ? await conn.query(
+          'SELECT id, ref_min, ref_max, ref_min_female, ref_max_female, min_critical, max_critical FROM sub_tests WHERE test_id = ?',
+          [ct.test_id],
+        )
+      : [[]];
+
+    if (ct.pattern === 'Collection' && subs.length > 0) {
       if (!Array.isArray(b.results) || b.results.length === 0) {
         await conn.rollback();
         return bad(res, 'Provide at least one parameter result.');
       }
-      const [subs] = await conn.query(
-        'SELECT id, ref_min, ref_max, ref_min_female, ref_max_female, min_critical, max_critical FROM sub_tests WHERE test_id = ?',
-        [ct.test_id],
-      );
       const isFemale = String(ct.gender || '').toLowerCase() === 'female';
       const subById = new Map(subs.map((s) => [s.id, s]));
       const canVerify = Array.isArray(req.user.permissions) && req.user.permissions.includes('Verification');

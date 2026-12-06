@@ -108,7 +108,7 @@ export default function ResultEntryModal({
     setBusy(true);
     try {
       const body: Record<string, unknown> = { isUrgent: urgent, signatureId: signatureId ? Number(signatureId) : undefined };
-      if (info?.pattern === 'Collection') {
+      if (info?.pattern === 'Collection' && parameters.length > 0) {
         body.results = parameters.map((p) => ({
           subTestId: p.id,
           value: rows[p.id]?.value ?? '',
@@ -147,7 +147,7 @@ export default function ResultEntryModal({
     );
   }
 
-  const isCollection = info.pattern === 'Collection';
+  const isCollection = info.pattern === 'Collection' && parameters.length > 0;
   const activeSignatures = lookups?.signatures.filter((s) => s.doctor_name) ?? [];
 
   return (
@@ -209,6 +209,11 @@ export default function ResultEntryModal({
           </div>
         )}
 
+        {info.pattern === 'Collection' && parameters.length === 0 && (
+          <p className="muted small" style={{ marginBottom: '0.5rem' }}>
+            No sub-test parameters are configured for this test yet (you can add parameters in <strong>Setting → Test Setting</strong>). Enter a summary result below to save and mark this test ready:
+          </p>
+        )}
         {isCollection ? (
           <table className="table result-table">
             <thead>

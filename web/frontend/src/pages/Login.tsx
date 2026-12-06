@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ApiError } from '../api';
+import { ApiError, loadEnv } from '../api';
 import { useAuth } from '../auth';
 
 const LOGIN_TYPES = ['Lab', 'Reference', 'Panel', 'Patient'] as const;
@@ -54,6 +54,10 @@ export default function Login() {
   const { login, user } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+
+  useEffect(() => {
+    void loadEnv().catch(() => {});
+  }, []);
 
   useEffect(() => {
     const id = params.get('id');
