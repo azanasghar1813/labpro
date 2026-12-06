@@ -179,6 +179,7 @@ async function reportData(lab, c, tests, operatorName) {
   let anyResult = false;
   for (const t of tests) {
     if (t.printable === 0) continue;
+    let handledCollection = false;
     if (t.pattern === 'Collection') {
       const [params] = await pool.query(
         `SELECT st.id, st.name, st.units, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
@@ -188,17 +189,21 @@ async function reportData(lab, c, tests, operatorName) {
          WHERE st.test_id = ? AND st.printable = 1 ORDER BY st.display_number`,
         [t.id, t.test_id],
       );
-      const rows = params.map((p) => ({
-        name: p.name, units: p.units, refMin: p.ref_min === null ? null : Number(p.ref_min),
-        refMax: p.ref_max === null ? null : Number(p.ref_max),
-        value: p.result_value ?? null, flag: p.flag || '', comments: p.comments || null,
-      }));
-      if (rows.some((r) => r.value !== null && r.value !== '')) anyResult = true;
-      outTests.push({
-        id: t.id, testId: t.test_id, name: t.report_heading || t.test_name, department: t.department,
-        pattern: t.pattern, status: t.status, parameters: rows,
-      });
-    } else {
+      if (params.length > 0) {
+        handledCollection = true;
+        const rows = params.map((p) => ({
+          name: p.name, units: p.units, refMin: p.ref_min === null ? null : Number(p.ref_min),
+          refMax: p.ref_max === null ? null : Number(p.ref_max),
+          value: p.result_value ?? null, flag: p.flag || '', comments: p.comments || null,
+        }));
+        if (rows.some((r) => r.value !== null && r.value !== '')) anyResult = true;
+        outTests.push({
+          id: t.id, testId: t.test_id, name: t.report_heading || t.test_name, department: t.department,
+          pattern: t.pattern, status: t.status, parameters: rows,
+        });
+      }
+    }
+    if (!handledCollection) {
       if (t.result_value !== null && t.result_value !== '') anyResult = true;
       outTests.push({
         id: t.id, testId: t.test_id, name: t.report_heading || t.test_name, department: t.department,
