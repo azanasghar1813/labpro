@@ -140,6 +140,7 @@ function logoutEverywhere(): void {
 
 export interface AppDiagnosticError {
   id: string;
+  kind?: 'error' | 'success';
   screen: string;
   method: string;
   endpoint: string;
@@ -153,6 +154,22 @@ const errorListeners = new Set<(err: AppDiagnosticError) => void>();
 export function subscribeAppErrors(fn: (err: AppDiagnosticError) => void): () => void {
   errorListeners.add(fn);
   return () => { errorListeners.delete(fn); };
+}
+
+function emitSuccess(method: string, endpoint: string, message: string): void {
+  if (typeof window === 'undefined' || !message) return;
+  const item: AppDiagnosticError = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    kind: 'success',
+    screen: window.location.pathname,
+    method: method.toUpperCase(),
+    endpoint,
+    status: 200,
+    message,
+    hint: null,
+    timestamp: new Date().toISOString(),
+  };
+  for (const fn of errorListeners) fn(item);
 }
 
 function defaultHint(status: number): string {
@@ -223,6 +240,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const msg = b.message || `Request failed (${res.status})`;
     emitDiagnostic(method, path, res.status, msg, b.diagnostic?.hint);
     throw new ApiError(res.status, msg);
+  }
+  if (method !== 'GET' && method !== 'HEAD' && (body as { message?: string })?.message) {
+    emitSuccess(method, path, String((body as { message?: string }).message));
   }
   return body as T;
 }

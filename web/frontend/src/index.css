@@ -4396,3 +4396,70 @@ html[data-theme="dark"] .err-toast-btn {
 html[data-theme="dark"] .err-toast-btn:hover {
   background: #334155;
 }
+
+/* Success toast & shrinking progress bar */
+.err-toast-card.is-success {
+  border-color: #a7f3d0;
+  border-left-color: #10b981;
+  padding-bottom: 0.65rem;
+}
+.ok-toast-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.ok-toast-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #15803d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.ok-toast-msg {
+  flex: 1;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #065f46;
+}
+.toast-progress-track {
+  margin-top: 0.6rem;
+  height: 3px;
+  width: 100%;
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.toast-progress-bar {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  animation-name: toast-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+.toast-progress-bar.is-error {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+}
+.toast-progress-bar.is-success {
+  background: linear-gradient(90deg, #10b981, #22c55e);
+}
+@keyframes toast-shrink {
+  from { width: 100%; }
+  to { width: 0%; }
+}
+html[data-theme="dark"] .err-toast-card.is-success {
+  background: #111827;
+  border-color: rgba(16, 185, 129, 0.35);
+  border-left-color: #10b981;
+}
+html[data-theme="dark"] .ok-toast-icon {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+}
+html[data-theme="dark"] .ok-toast-msg {
+  color: #6ee7b7;
+}

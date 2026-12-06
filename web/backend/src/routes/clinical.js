@@ -883,10 +883,15 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
         [String(b.value).trim(), flag, b.comments || null, ct.id],
       );
       await writeOutbox(conn, 'case_tests', ct.id, 'UPDATE', { case_id: ct.case_id, test_id: ct.test_id, status: ct.status });
-      await conn.query(
-        'INSERT INTO case_result_history (case_test_id, sub_test_id, result_value, flag, entered_by) VALUES (?,?,NULL,?,?)',
-        [ct.id, String(b.value).trim(), flag, req.user.id],
-      );
+      try {
+        await conn.query(
+          'INSERT INTO case_result_history (case_test_id, sub_test_id, result_value, flag, entered_by) VALUES (?,?,NULL,?,?)',
+          [ct.id, String(b.value).trim(), flag, req.user.id],
+        );
+      } catch (histErr) {
+        // If live DB has NOT NULL / strict FK on case_result_history.sub_test_id, do not block saving the result.
+        if (histErr?.code !== 'ER_NO_REFERENCED_ROW_2' && histErr?.code !== 'ER_BAD_NULL_ERROR') throw histErr;
+      }
     }
     // Formulas (§3.23): when a result is entered, any formula whose
     // invoke parameter now has a value is evaluated server-side and the

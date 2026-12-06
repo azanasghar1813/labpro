@@ -46,12 +46,17 @@ export default function ErrorBanner() {
   useEffect(() => {
     const push = (err: AppDiagnosticError) => {
       setItems((prev) => [err, ...prev].slice(0, 3));
+      const ttl = err.kind === 'success' ? 1800 : 3000;
+      window.setTimeout(() => {
+        setItems((prev) => prev.filter((x) => x.id !== err.id));
+      }, ttl);
     };
     const unsub = subscribeAppErrors(push);
 
     const onRuntimeError = (ev: ErrorEvent) => {
       push({
         id: `${Date.now()}-${Math.random()}`,
+        kind: 'error',
         screen: window.location.pathname,
         method: 'UI',
         endpoint: 'Runtime',
@@ -66,6 +71,7 @@ export default function ErrorBanner() {
       const msg = typeof reason === 'string' ? reason : (reason?.message || 'Unhandled async operation failed.');
       push({
         id: `${Date.now()}-${Math.random()}`,
+        kind: 'error',
         screen: window.location.pathname,
         method: 'ASYNC',
         endpoint: 'Promise',
@@ -106,8 +112,34 @@ export default function ErrorBanner() {
   }
 
   return (
-    <div className="err-toast-stack" role="region" aria-live="polite" aria-label="Error notifications">
+    <div className="err-toast-stack" role="region" aria-live="polite" aria-label="Notifications">
       {items.map((item) => {
+        if (item.kind === 'success') {
+          return (
+            <div key={item.id} className="err-toast-card is-success">
+              <div className="ok-toast-row">
+                <span className="ok-toast-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </span>
+                <span className="ok-toast-msg">{item.message}</span>
+                <button
+                  type="button"
+                  className="err-toast-close"
+                  onClick={() => dismiss(item.id)}
+                  aria-label="Dismiss"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="toast-progress-track">
+                <div className="toast-progress-bar is-success" style={{ animationDuration: '1.8s' }} />
+              </div>
+            </div>
+          );
+        }
+
         const isServer = item.status >= 500 || item.status === 0;
         return (
           <div key={item.id} className={`err-toast-card ${isServer ? 'is-critical' : 'is-warn'}`}>
@@ -147,6 +179,10 @@ export default function ErrorBanner() {
               <button type="button" className="err-toast-btn" onClick={() => dismiss(item.id)}>
                 Dismiss
               </button>
+            </div>
+
+            <div className="toast-progress-track">
+              <div className="toast-progress-bar is-error" style={{ animationDuration: '3s' }} />
             </div>
           </div>
         );
