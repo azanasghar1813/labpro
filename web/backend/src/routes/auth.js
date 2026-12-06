@@ -33,19 +33,14 @@ function badLogin(res, message) {
 }
 
 async function loginLab(userid, password, labname) {
-  const hasLab = typeof labname === 'string' && labname.trim().length > 0;
-  const [rows] = hasLab
-    ? await pool.query(
-        `SELECT o.id, o.lab_id, o.name, o.role, o.password_hash, o.allow_login
-         FROM operators o JOIN labs l ON l.id = o.lab_id
-         WHERE o.name = ? AND LOWER(l.name) = LOWER(?)
-         ORDER BY o.id`,
-        [userid, labname.trim()],
-      )
-    : await pool.query(
-        'SELECT id, lab_id, name, role, password_hash, allow_login FROM operators WHERE name = ? ORDER BY id',
-        [userid],
-      );
+  const labParam = typeof labname === 'string' ? labname.trim() : '';
+  const [rows] = await pool.query(
+    `SELECT o.id, o.lab_id, o.name, o.role, o.password_hash, o.allow_login
+     FROM operators o LEFT JOIN labs l ON l.id = o.lab_id
+     WHERE o.name = ?
+     ORDER BY (LOWER(COALESCE(l.name, '')) = LOWER(?)) DESC, o.id`,
+    [userid, labParam],
+  );
   if (rows.length === 0) return null;
   for (const op of rows) {
     if (!op.allow_login) continue;
