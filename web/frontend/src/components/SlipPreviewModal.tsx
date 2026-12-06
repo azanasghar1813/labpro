@@ -84,6 +84,7 @@ export default function SlipPreviewModal({ caseId, onClose }: { caseId: string; 
   }
 
   async function doPrint() {
+    if (data?.printBlockedReason) { showResult(data.printBlockedReason, true); return; }
     setBusy(true); setNotice('');
     try {
       showResult(await printCase(caseId, 'slip'), false);

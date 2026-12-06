@@ -140,7 +140,7 @@ export default function Phlebotomy() {
           </div>
           <PageMessages toast={toast} error={error} />
           <div className="ar-empty-box" style={{ padding: '2.5rem 1.5rem' }}>
-            <p style={{ margin: '0 0 0.5rem 0', fontWeight: 700, color: '#0f172a', fontSize: '1rem' }}>
+            <p style={{ margin: '0 0 0.5rem 0', fontWeight: 700, fontSize: '1rem' }}>
               Phlebotomy is disabled for this lab
             </p>
             <p className="muted" style={{ margin: '0 0 1.15rem 0' }}>

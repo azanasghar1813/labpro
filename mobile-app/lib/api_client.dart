@@ -29,8 +29,9 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -72,16 +73,41 @@ class ApiClient {
   AuthUser? get currentUser => _user;
   bool get isLoggedIn => _token != null;
 
+  static bool get _skipSecureStorage => !kIsWeb && Platform.isLinux;
+
+  Future<String?> _readStorage(String key) async {
+    if (_skipSecureStorage) return null;
+    try {
+      return await _storage.read(key: key).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeStorage(String key, String? value) async {
+    if (_skipSecureStorage) return;
+    try {
+      await _storage.write(key: key, value: value).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
+  Future<void> _deleteStorage(String key) async {
+    if (_skipSecureStorage) return;
+    try {
+      await _storage.delete(key: key).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
   /// Loads the saved base URL (if the user changed it on the login screen)
   /// and the saved session. Call once at startup, before deciding which
   /// screen to show.
   Future<bool> restoreSession() async {
-    final savedBase = await _storage.read(key: _baseUrlKey);
+    final savedBase = await _readStorage(_baseUrlKey);
     if (savedBase != null && savedBase.trim().isNotEmpty) {
       _baseUrl = savedBase.trim();
     }
-    _token = await _storage.read(key: _tokenKey);
-    final userJson = await _storage.read(key: _userKey);
+    _token = await _readStorage(_tokenKey);
+    final userJson = await _readStorage(_userKey);
     if (userJson != null) {
       try {
         _user = AuthUser.fromJson(jsonDecode(userJson) as Map<String, dynamic>);
@@ -96,7 +122,7 @@ class ApiClient {
       _user = await getMe();
       return true;
     } on ApiException catch (e) {
-      if (e.statusCode == 401) {
+      if (e.status == 401) {
         await logout();
         return false;
       }
@@ -111,7 +137,7 @@ class ApiClient {
   Future<void> setBaseUrl(String url) async {
     _baseUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
     _apiUrl = null;
-    await _storage.write(key: _baseUrlKey, value: _baseUrl);
+    await _writeStorage(_baseUrlKey, _baseUrl);
   }
 
   /// Discovers the data API base from GET /api/v3/Auth/env-url, exactly
@@ -134,8 +160,7 @@ class ApiClient {
       // Fall through to the default — the next call will surface the
       // real connectivity error to the user.
     }
-    _apiUrl = '$_baseUrl/api/v2/';
-    return _apiUrl!;
+    return '$_baseUrl/api/v2/';
   }
 
   Map<String, String> _headers({bool auth = true}) {
@@ -269,8 +294,8 @@ class ApiClient {
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       _token = body['token'] as String;
       _user = AuthUser.fromJson((body['user'] as Map).cast<String, dynamic>());
-      await _storage.write(key: _tokenKey, value: _token);
-      await _storage.write(key: _userKey, value: jsonEncode(body['user']));
+      await _writeStorage(_tokenKey, _token);
+      await _writeStorage(_userKey, jsonEncode(body['user']));
       return _user!;
     } catch (_) {
       throw ApiException(res.statusCode, 'Unexpected login response from server.');
@@ -281,8 +306,8 @@ class ApiClient {
   Future<void> logout() async {
     _token = null;
     _user = null;
-    await _storage.delete(key: _tokenKey);
-    await _storage.delete(key: _userKey);
+    await _deleteStorage(_tokenKey);
+    await _deleteStorage(_userKey);
   }
 
   /// The logged-in operator, with their permission list.

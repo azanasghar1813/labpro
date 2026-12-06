@@ -78,6 +78,8 @@ const COLLECTION_RESULTED =
 // every test resulted -> READY when Skip Verification is ON, otherwise the
 // case waits (PENDING, is_verified = 0) for the Verification screen.
 async function refreshCaseStatus(conn, caseDbId, labId, opts) {
+  const [[cRow]] = await conn.query('SELECT status FROM cases WHERE id = ?', [caseDbId]);
+  if (!cRow || cRow.status === 'CANCELLED') return 'CANCELLED';
   const [[counts]] = await conn.query(
     `SELECT COUNT(*) AS total,
             SUM(CASE WHEN (pattern = 'Collection' AND ${COLLECTION_RESULTED})
@@ -405,6 +407,14 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     const charges = testIds.map((id) => priceById.get(id));
     const billing = computeBilling(charges, b.discountPercent, b.paid);
     if (billing.paid > billing.net) { await conn.rollback(); return bad(res, 'Paid amount cannot be more than the Net Bill.'); }
+    const [[labLimits]] = await conn.query('SELECT operator_discount_limit, same_day_report_hours FROM labs WHERE id = ?', [labId]);
+    if (String(req.user.role || '').toUpperCase() !== 'ADMIN' && labLimits?.operator_discount_limit !== null && labLimits?.operator_discount_limit !== undefined) {
+      const limit = Number(labLimits.operator_discount_limit);
+      if (Number.isFinite(limit) && billing.discountPercent > limit) {
+        await conn.rollback();
+        return bad(res, `Discount (${billing.discountPercent}%) exceeds the operator discount limit (${limit}%).`);
+      }
+    }
 
     // Collection point / panel / consultant must belong to this lab when given.
     async function belongs(table, id) {
@@ -475,7 +485,9 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     const seq = maxCase?.m ? Number(String(maxCase.m).slice(prefix.length)) + 1 : 1;
     const caseId = `${prefix}${String(seq).padStart(2, '0')}`;
 
-    const dueAt = b.dueAt ? new Date(b.dueAt) : new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const [[labRow]] = await conn.query('SELECT same_day_report_hours FROM labs WHERE id = ?', [labId]);
+    const defaultHours = Number(labRow?.same_day_report_hours) > 0 ? Number(labRow.same_day_report_hours) : 2;
+    const dueAt = b.dueAt ? new Date(b.dueAt) : new Date(Date.now() + defaultHours * 60 * 60 * 1000);
     if (Number.isNaN(dueAt.getTime())) { await conn.rollback(); return bad(res, 'Due Date & Time is not valid.'); }
     const [caseIns] = await conn.query(
       `INSERT INTO cases (case_id, patient_id, collection_point_id, panel_id, consultant_id, lab_id,
@@ -581,10 +593,13 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     if (!b.phone || !validPhone(b.phone)) errors.push('A valid Phone number is required (e.g. 0300-0000001).');
     if (b.age === undefined || num(b.age) === null || num(b.age) <= 0) errors.push('Age is required and must be greater than 0.');
     if (!Array.isArray(b.tests) || b.tests.length === 0) errors.push('Select at least one test.');
+    if (b.paymentMode !== undefined && b.paymentMode !== null && b.paymentMode !== '' && !PAYMENT_MODES.includes(b.paymentMode)) {
+      errors.push(`Payment Mode must be one of: ${PAYMENT_MODES.join(', ')}.`);
+    }
     if (errors.length > 0) return bad(res, errors.join(' '));
     await conn.beginTransaction();
     const [[c]] = await conn.query(
-      'SELECT c.id, c.case_id, c.patient_id, c.lab_id, c.status, c.due_paid, p.mrn FROM cases c JOIN patients p ON p.id = c.patient_id WHERE (c.id = ? OR c.case_id = ?) AND c.lab_id = ?',
+      'SELECT c.id, c.case_id, c.patient_id, c.lab_id, c.status, c.due_paid, p.mrn, p.gender AS current_gender, p.age_unit AS current_age_unit FROM cases c JOIN patients p ON p.id = c.patient_id WHERE (c.id = ? OR c.case_id = ?) AND c.lab_id = ?',
       [req.params.id, req.params.id, req.user.lab_id],
     );
     if (!c) { await conn.rollback(); return res.status(404).json({ error: 'Not Found', message: 'Case not found.' }); }
@@ -615,13 +630,23 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     const charges = testIds.map((id) => priceById.get(id));
     const billing = computeBilling(charges, b.discountPercent, b.paid);
     if (billing.paid > billing.net) { await conn.rollback(); return bad(res, 'Paid amount cannot be more than the Net Bill.'); }
+    const [[labLimits]] = await conn.query('SELECT operator_discount_limit, same_day_report_hours FROM labs WHERE id = ?', [labId]);
+    if (String(req.user.role || '').toUpperCase() !== 'ADMIN' && labLimits?.operator_discount_limit !== null && labLimits?.operator_discount_limit !== undefined) {
+      const limit = Number(labLimits.operator_discount_limit);
+      if (Number.isFinite(limit) && billing.discountPercent > limit) {
+        await conn.rollback();
+        return bad(res, `Discount (${billing.discountPercent}%) exceeds the operator discount limit (${limit}%).`);
+      }
+    }
 
     const phone = String(b.phone).trim();
+    const nextAgeUnit = b.ageUnit || c.current_age_unit || 'Y';
+    const nextGender = b.gender || c.current_gender || 'Male';
     await conn.query(
       `UPDATE patients SET full_name = ?, phone = ?, whatsapp_no = ?, age = ?, age_unit = ?, gender = ?,
          cnic = ?, email = ?, address = ?, passport = ?, flight = ?, ward = ?, photo = ? WHERE id = ?`,
-      [String(b.patientName).trim(), phone, b.whatsappNo || null, Math.trunc(num(b.age)), b.ageUnit || 'Y',
-       b.gender || 'Male', b.cnic || null, b.email || null, b.address || null, b.passport || null,
+      [String(b.patientName).trim(), phone, b.whatsappNo || null, Math.trunc(num(b.age)), nextAgeUnit,
+       nextGender, b.cnic || null, b.email || null, b.address || null, b.passport || null,
        b.flight || null, b.ward || 'OUTDOOR', b.patientPhoto || null, c.patient_id],
     );
     await writeOutbox(conn, 'patients', c.patient_id, 'UPDATE', {
@@ -629,6 +654,7 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     });
     await conn.query(
       `UPDATE cases SET collection_point_id = ?, panel_id = ?, consultant_id = ?, due_at = ?,
+         status = 'PENDING', is_verified = 0,
          total = ?, discount_percent = ?, discount_amount = ?, discount_reason = ?, net = ?,
          paid = ?, balance = ?, home_sample_collection = ?, home_sample_address = ?, remarks = ?,
          send_slip_on_whatsapp = ?, print_lab_copy = ?, ref_by = ? WHERE id = ?`,
@@ -640,6 +666,10 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     );
     await writeCaseOutbox(conn, c.id, 'UPDATE');
     // Replace the test list (results of removed tests are deleted by cascade).
+    const [oldTests] = await conn.query('SELECT id FROM case_tests WHERE case_id = ?', [c.id]);
+    for (const ot of oldTests) {
+      await writeOutbox(conn, 'case_tests', ot.id, 'DELETE', { case_id: c.id });
+    }
     await conn.query('DELETE FROM case_tests WHERE case_id = ?', [c.id]);
     // Same phlebotomy rule as booking create: home sample + toggle ON
     // starts uncollected.
@@ -769,13 +799,15 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
     const b = req.body || {};
     const [[ct]] = await conn.query(
       `SELECT ct.id, ct.case_id, ct.test_id, ct.status, t.name AS test_name, t.pattern, t.ref_min, t.ref_max,
-              t.min_critical, t.max_critical, c.lab_id, p.age, p.gender
+              t.ref_min_female, t.ref_max_female, t.min_critical, t.max_critical,
+              c.lab_id, c.status AS case_status, p.age, p.gender
        FROM case_tests ct JOIN tests t ON t.id = ct.test_id JOIN cases c ON c.id = ct.case_id
        JOIN patients p ON p.id = c.patient_id
        WHERE ct.id = ? AND c.lab_id = ?`,
       [req.params.id, req.user.lab_id],
     );
     if (!ct) return res.status(404).json({ error: 'Not Found', message: 'Test not found on this case.' });
+    if (ct.case_status === 'CANCELLED') return bad(res, 'A cancelled case cannot receive results.');
 
     await conn.beginTransaction();
     if (b.isUrgent !== undefined) {
@@ -794,7 +826,11 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
         await conn.rollback();
         return bad(res, 'Provide at least one parameter result.');
       }
-      const [subs] = await conn.query('SELECT id, ref_min, ref_max, min_critical, max_critical FROM sub_tests WHERE test_id = ?', [ct.test_id]);
+      const [subs] = await conn.query(
+        'SELECT id, ref_min, ref_max, ref_min_female, ref_max_female, min_critical, max_critical FROM sub_tests WHERE test_id = ?',
+        [ct.test_id],
+      );
+      const isFemale = String(ct.gender || '').toLowerCase() === 'female';
       const subById = new Map(subs.map((s) => [s.id, s]));
       const canVerify = Array.isArray(req.user.permissions) && req.user.permissions.includes('Verification');
       for (const r of b.results) {
@@ -805,7 +841,9 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
           return res.status(403).json({ error: 'Forbidden', message: 'You do not have the "Verification" permission to verify parameters.' });
         }
         if (r.value === undefined || r.value === null || String(r.value).trim() === '') continue; // blank = not entered
-        const flag = computeFlag(r.value, sub.ref_min, sub.ref_max, sub.min_critical, sub.max_critical);
+        const rMin = isFemale && sub.ref_min_female !== null && sub.ref_min_female !== undefined ? sub.ref_min_female : sub.ref_min;
+        const rMax = isFemale && sub.ref_max_female !== null && sub.ref_max_female !== undefined ? sub.ref_max_female : sub.ref_max;
+        const flag = computeFlag(r.value, rMin, rMax, sub.min_critical, sub.max_critical);
         const [[existingRes]] = await conn.query(
           'SELECT id FROM case_results WHERE case_test_id = ? AND sub_test_id = ?',
           [ct.id, sub.id],
@@ -833,7 +871,10 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
         await conn.rollback();
         return bad(res, 'Provide a result value.');
       }
-      const flag = computeFlag(b.value, ct.ref_min, ct.ref_max, ct.min_critical, ct.max_critical);
+      const isFemaleSingle = String(ct.gender || '').toLowerCase() === 'female';
+      const sMin = isFemaleSingle && ct.ref_min_female !== null && ct.ref_min_female !== undefined ? ct.ref_min_female : ct.ref_min;
+      const sMax = isFemaleSingle && ct.ref_max_female !== null && ct.ref_max_female !== undefined ? ct.ref_max_female : ct.ref_max;
+      const flag = computeFlag(b.value, sMin, sMax, ct.min_critical, ct.max_critical);
       await conn.query(
         'UPDATE case_tests SET result_value = ?, flag = ?, result_comments = ? WHERE id = ?',
         [String(b.value).trim(), flag, b.comments || null, ct.id],

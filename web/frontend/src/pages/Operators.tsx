@@ -115,6 +115,7 @@ export default function Operators() {
   }
 
   async function toggleLogin(op: Operator) {
+    if (!window.confirm(`${op.allowLogin ? 'Disable' : 'Enable'} login access for ${op.name}?`)) return;
     setError('');
     try {
       await api.put(`/operators/${op.id}`, { allowLogin: !op.allowLogin });

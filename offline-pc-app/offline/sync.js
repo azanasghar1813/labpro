@@ -2,8 +2,8 @@
 //
 // The lab PC runs the SAME stack locally (local MariaDB/MySQL + the
 // backend API + the built frontend) with NO internet. Every local write
-// is recorded in the local `sync_outbox` table by database triggers
-// (migration 004_phase4). When internet returns, this engine:
+// is recorded in the local `sync_outbox` table by app-level writeOutbox()
+// helpers (migration 004_phase4). When internet returns, this engine:
 //
 //   1. reads unsynced outbox rows in order,
 //   2. re-reads the full row for each one from the local DB,
@@ -145,8 +145,10 @@ async function applyReference(conn, ref) {
   // Lab settings sync down (server wins for reference data).
   if (ref.lab && ref.lab.id) {
     const { id: _id, created_at: _c, updated_at: _u, ...labFields } = ref.lab;
-    await conn.query('UPDATE labs SET ? WHERE id = ?', [labFields, ref.lab.id]);
-    counts.labs = 1;
+    if (Object.keys(labFields).length > 0) {
+      await conn.query('UPDATE labs SET ? WHERE id = ?', [labFields, ref.lab.id]);
+      counts.labs = 1;
+    }
   }
   return counts;
 }
@@ -271,49 +273,61 @@ async function main() {
     console.log('Cloud login OK.');
 
     // 1-4. Push unsynced outbox rows in order (skip permanently stuck rows >= 10 attempts).
+    const dryRun = process.argv.includes('--dry-run') || process.env.DRY_RUN === '1';
     const [rows] = await conn.query(
       'SELECT * FROM sync_outbox WHERE synced_at IS NULL AND attempts < 10 ORDER BY created_at, id LIMIT ?', [BATCH_SIZE]);
-    console.log(`Outbox: ${rows.length} unsynced record(s).`);
+    console.log(`Outbox: ${rows.length} unsynced record(s).${dryRun ? ' [DRY RUN]' : ''}`);
     const records = [];
     for (const row of rows) {
       const full = await readRow(conn, row.entity, row.entity_id);
       if (!full) {
-        await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = ? WHERE id = ?', ['Source row no longer exists locally.', row.id]);
+        if (!dryRun) {
+          await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = ? WHERE id = ?', ['Source row no longer exists locally.', row.id]);
+        }
         continue;
       }
-      records.push({ entity: row.entity, entity_id: row.entity_id, operation: row.operation, payload: full });
+      records.push({ _outboxId: row.id, entity: row.entity, entity_id: row.entity_id, operation: row.operation, payload: full });
     }
     let pushed = { applied: 0, conflicts: 0, errors: 0 };
-    if (records.length > 0) {
-      const out = await pushBatch(token, records);
+    if (records.length > 0 && !dryRun) {
+      const out = await pushBatch(token, records.map(({ _outboxId, ...rest }) => rest));
       const resultsList = Array.isArray(out?.results) ? out.results : [];
+      const resultByKey = new Map(resultsList.map((res) => [`${res.entity}:${res.entity_id}`, res]));
       for (let i = 0; i < records.length; i++) {
         const rec = records[i];
-        const r = resultsList[i];
+        const r = resultByKey.get(`${rec.entity}:${rec.entity_id}`) || resultsList[i];
         if (!r) continue;
         if (r.status === 'applied') {
           pushed.applied += 1;
-          await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = NULL WHERE entity = ? AND entity_id = ? AND synced_at IS NULL', [rec.entity, rec.entity_id]);
+          await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = NULL WHERE id = ?', [rec._outboxId]);
         } else if (r.status === 'conflict-server-wins') {
           pushed.conflicts += 1;
-          await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = ? WHERE entity = ? AND entity_id = ? AND synced_at IS NULL', [`conflict-server-wins: ${r.message}`, rec.entity, rec.entity_id]);
+          await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = ? WHERE id = ?', [`conflict-server-wins: ${r.message}`, rec._outboxId]);
           await conn.query(
             "INSERT INTO sync_log (direction, entity, entity_id, status, message) VALUES ('push', ?, ?, 'conflict-server-wins', ?)",
             [rec.entity, rec.entity_id, r.message]);
         } else {
           pushed.errors += 1;
-          await conn.query('UPDATE sync_outbox SET attempts = attempts + 1, sync_error = ? WHERE entity = ? AND entity_id = ? AND synced_at IS NULL', [r.message, rec.entity, rec.entity_id]);
+          await conn.query('UPDATE sync_outbox SET attempts = attempts + 1, sync_error = ? WHERE id = ?', [r.message, rec._outboxId]);
         }
       }
       console.log(`Push: ${pushed.applied} applied, ${pushed.conflicts} conflict(s) (server wins), ${pushed.errors} error(s).`);
     }
 
-    // 5. Two-way pull: reference + clinical delta since last completed pull.
+    // 5. Two-way pull: reference + clinical delta since last completed pull (prefer serverTime watermark).
     const [[lastPull]] = await conn.query(
-      "SELECT MAX(created_at) AS last FROM sync_log WHERE direction = 'pull' AND status = 'completed'",
+      "SELECT message, created_at FROM sync_log WHERE direction = 'pull' AND status = 'completed' ORDER BY id DESC LIMIT 1",
     );
-    const sinceIso = lastPull?.last ? new Date(lastPull.last).toISOString() : null;
+    let sinceIso = null;
+    if (lastPull?.message) {
+      const m = String(lastPull.message).match(/serverTime=(\S+)/);
+      if (m) sinceIso = m[1];
+    }
+    if (!sinceIso && lastPull?.created_at) sinceIso = new Date(lastPull.created_at).toISOString();
     const pulled = await pullReference(token, sinceIso);
+    if (dryRun) {
+      return { dryRun: true, pendingOutbox: records.length, pulledServerTime: pulled.serverTime };
+    }
     const refCounts = await applyReference(conn, pulled.reference || {});
     const clinCounts = await applyClinical(conn, pulled.clinical || {});
     console.log('Pull: reference =', JSON.stringify(refCounts), 'clinical =', JSON.stringify(clinCounts));
@@ -322,7 +336,7 @@ async function main() {
     }
     await conn.query(
       "INSERT INTO sync_log (direction, entity, entity_id, status, message) VALUES ('pull', 'two-way', 0, 'completed', ?)",
-      [`Pushed ${pushed.applied} applied / ${pushed.conflicts} conflicts / ${pushed.errors} errors; pulled ref=${JSON.stringify(refCounts)} clinical=${JSON.stringify(clinCounts)}.`]);
+      [`serverTime=${pulled.serverTime || new Date().toISOString()} Pushed ${pushed.applied} applied / ${pushed.conflicts} conflicts / ${pushed.errors} errors; pulled ref=${JSON.stringify(refCounts)} clinical=${JSON.stringify(clinCounts)}.`]);
     console.log('Sync complete.');
     return { pushed, refCounts, clinCounts };
   } finally {

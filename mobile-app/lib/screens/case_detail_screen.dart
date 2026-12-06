@@ -62,6 +62,12 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
         _error = e.message;
         _loading = false;
       });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Failed to load case: $e';
+        _loading = false;
+      });
     }
   }
 
@@ -129,6 +135,16 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
     if (amount == null || amount <= 0) {
       if (mounted) {
         showMessage(context, 'Enter an amount greater than 0.', isError: true);
+      }
+      return;
+    }
+    if (amount > c.balance) {
+      if (mounted) {
+        showMessage(
+          context,
+          'Due Received (${amount.toStringAsFixed(2)}) cannot be more than the Balance (${c.balance.toStringAsFixed(2)}).',
+          isError: true,
+        );
       }
       return;
     }

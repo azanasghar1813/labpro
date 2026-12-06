@@ -69,6 +69,7 @@ export default function TestPackages() {
 
   async function save() {
     if (!name.trim()) { setError('Package Name is required.'); return; }
+    if (picked.length === 0) { setError('Select at least one test for the package.'); return; }
     setBusy(true); setError('');
     const body = {
       name: name.trim(), searchCode: searchCode.trim() || undefined, isActive,

@@ -33,6 +33,7 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
   }
 
   async function doPrint() {
+    if (data?.printBlockedReason) { showResult(data.printBlockedReason, true); return; }
     setBusy(true); setNotice('');
     try { showResult(await printCase(caseId, 'report'), false); }
     catch (err) { showResult(err instanceof ApiError ? err.message : 'Printing failed.', true); }

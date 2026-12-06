@@ -6,13 +6,19 @@ const fs = require('fs');
 const path = require('path');
 const envCandidates = [
   path.join(__dirname, '..', '.env'),
-  path.join(process.resourcesPath || '', '.env'),
+  process.resourcesPath ? path.join(process.resourcesPath, '.env') : null,
   path.join(process.env.APPDATA || '', 'LabPro Agent', '.env'),
 ].filter((p) => p && fs.existsSync(p));
-require('dotenv').config(envCandidates[0] ? { path: envCandidates[0] } : undefined);
+if (envCandidates[0]) {
+  require('dotenv').config({ path: envCandidates[0] });
+  // eslint-disable-next-line no-console
+  console.log(`Loaded env from ${envCandidates[0]}`);
+}
 
 // Ensure local offline defaults before loading backend config.
 process.env.PORT = process.env.PORT || '4001';
+process.env.DB_USER = process.env.DB_USER || process.env.LOCAL_DB_USER || 'lims_app';
+process.env.DB_PASSWORD = process.env.DB_PASSWORD || process.env.LOCAL_DB_PASSWORD || 'lims_app_dev_pw';
 process.env.DB_NAME = process.env.DB_NAME || process.env.LOCAL_DB_NAME || 'lims_local';
 process.env.DB_SSL = process.env.DB_SSL || 'false';
 
@@ -48,7 +54,8 @@ const agentUpdatesRoutes = require(path.join(backendDir, 'routes', 'agent-update
 const { runSyncOnce } = require(syncModulePath);
 const { createServer: createPrintServer } = require(printServerPath);
 
-const SYNC_INTERVAL_MS = parseInt(process.env.SYNC_INTERVAL_MS || '30000', 10);
+const parsedInterval = parseInt(process.env.SYNC_INTERVAL_MS || '30000', 10);
+const SYNC_INTERVAL_MS = Number.isFinite(parsedInterval) && parsedInterval >= 5000 ? parsedInterval : 30000;
 
 const syncState = {
   lastSyncAt: null,
@@ -56,6 +63,8 @@ const syncState = {
   lastError: null,
   syncing: false,
   pendingOutbox: 0,
+  printReady: false,
+  apiReady: false,
 };
 
 async function refreshPendingCount() {
@@ -76,7 +85,8 @@ async function performSync() {
     syncState.lastResult = res;
     syncState.lastError = null;
   } catch (err) {
-    syncState.lastError = err.message;
+    const cause = err?.cause?.code || err?.cause?.message || '';
+    syncState.lastError = cause ? `${err.message} (${cause})` : err.message;
   } finally {
     syncState.syncing = false;
     await refreshPendingCount();
@@ -106,6 +116,21 @@ function createOfflineApiApp() {
     res.json({ message: 'Sync complete.', ...state });
   });
 
+  const loginAttempts = new Map();
+  app.use('/api/v3/Auth/login', (req, res, next) => {
+    const now = Date.now();
+    const ip = req.ip || '127.0.0.1';
+    const entry = loginAttempts.get(ip);
+    if (!entry || now > entry.resetAt) {
+      loginAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > 30) {
+      return res.status(429).json({ error: 'Too Many Requests', message: 'Too many login attempts. Try again later.' });
+    }
+    return next();
+  });
   app.use('/api/v3/Auth', authRoutes);
   app.use('/api/v2/agent-updates', agentUpdatesRoutes);
   app.use('/api/v2', dashboardRoutes);
@@ -120,14 +145,17 @@ function createOfflineApiApp() {
   return app;
 }
 
-async function startAgentServices({ renderPdf } = {}) {
-  const printApp = createPrintServer({ renderPdf: renderPdf || (async () => Buffer.from('')) });
+async function startAgentServices({ renderPdf, dataDir } = {}) {
+  const resolvedDataDir = dataDir || path.join(__dirname, '..', 'data');
+  const printApp = createPrintServer({ renderPdf: renderPdf || null, dataDir: resolvedDataDir });
   const printPort = parseInt(process.env.PRINT_PORT || '59160', 10);
   const printServer = printApp.listen(printPort, '127.0.0.1', () => {
+    syncState.printReady = true;
     // eslint-disable-next-line no-console
     console.log(`LabPro Printing Agent listening on http://127.0.0.1:${printPort}`);
   });
   printServer.on('error', (err) => {
+    syncState.printReady = false;
     // eslint-disable-next-line no-console
     console.error(`LabPro Printing Agent listen error on :${printPort}:`, err.message);
   });
@@ -138,6 +166,7 @@ async function startAgentServices({ renderPdf } = {}) {
     await checkDb();
     const apiApp = createOfflineApiApp();
     apiServer = apiApp.listen(config.port, '127.0.0.1', () => {
+      syncState.apiReady = true;
       // eslint-disable-next-line no-console
       console.log(`LabPro Offline API listening on http://127.0.0.1:${config.port} (DB: ${config.db.database})`);
     });

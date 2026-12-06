@@ -99,7 +99,7 @@ export default function DeleteLabData() {
             <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="DELETE" />
           </label>
           <label>Lab Name (exactly as shown in Lab Setting)
-            <input value={labName} onChange={(e) => setLabName(e.target.value)} placeholder="e.g. Tayyaba Medical Store and Laboratory" />
+            <input value={labName} onChange={(e) => setLabName(e.target.value)} placeholder="e.g. Tayyaba Medical Centre & Clinical Laboratory" />
           </label>
           <div className="form-actions">
             <button type="button" className="btn-primary" disabled={busy || confirmText.trim() !== 'DELETE' || !labName.trim()} onClick={() => void doDelete()}>

@@ -55,13 +55,9 @@ export default function Login() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
 
-  // The original demo URL carries ?t=l&id=<userid>&pw=<password> and
-  // auto-fills the login form; honour the same parameters here.
   useEffect(() => {
     const id = params.get('id');
-    const pw = params.get('pw');
     if (id) setUserid(id);
-    if (pw) setPassword(pw);
   }, [params]);
 
   useEffect(() => {

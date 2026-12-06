@@ -16,7 +16,9 @@ class JobStore {
   }
 
   save() {
-    fs.writeFileSync(this.file, JSON.stringify(this.jobs, null, 2));
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.jobs, null, 2));
+    fs.renameSync(tmp, this.file);
   }
 
   add(job) {

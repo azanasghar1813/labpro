@@ -60,12 +60,12 @@
   $('updateBtn').addEventListener('click', async () => {
     const r = await window.agent.checkUpdate();
     $('updateMsg').textContent = r.message;
-    refresh();
+    refresh().catch(() => {});
   });
   $('jobsBtn').addEventListener('click', () => window.agent.openJobsFolder());
-  window.agent.onState(() => refresh());
-  refresh();
-  setInterval(refresh, 5000);
+  window.agent.onState(() => { refresh().catch(() => {}); });
+  refresh().catch(() => {});
+  setInterval(() => { refresh().catch(() => {}); }, 5000);
 </script>
 </body>
 </html>

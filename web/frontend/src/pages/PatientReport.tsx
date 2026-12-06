@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { ApiError, api, downloadFile } from '../api';
 import { useAuth } from '../auth';
+import { money } from '../clinical';
+import ReportPreviewModal from '../components/ReportPreviewModal';
 
 // Online-report view for Patient logins. It shows the patient's own identity
-// and their own cases only, fetched live from the API. In Phase 0 there are
-// no cases yet, so the list is honestly empty; report downloads arrive in
-// Phase 2, when a case becomes READY.
+// and their own cases only, fetched live from the API, with Report Preview
+// and Save PDF actions when a case is ready.
 interface PatientCase {
   case_id: string;
   status: string;
@@ -21,6 +22,9 @@ export default function PatientReport() {
   const [cases, setCases] = useState<PatientCase[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [reportCaseId, setReportCaseId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,36 +36,98 @@ export default function PatientReport() {
     return () => { cancelled = true; };
   }, []);
 
+  async function savePdf(caseId: string) {
+    setBusyId(caseId);
+    setError('');
+    setNotice('');
+    try {
+      await downloadFile(`/cases/${encodeURIComponent(caseId)}/report.pdf`, `report-${caseId}.pdf`);
+      setNotice('Report PDF downloaded.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Download failed.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
-    <div className="center-page">
-      <h1>Online Report</h1>
-      <p>
-        Signed in as <strong>{user?.fullName}</strong> (Patient Number {user?.userid}, MRN {user?.mrn})
-      </p>
-      {error && <p className="error">{error}</p>}
-      {loading ? (
-        <p className="muted">Loading your reports…</p>
-      ) : cases.length === 0 ? (
-        <p>No reports available yet. Your reports will appear here once a case is ready.</p>
-      ) : (
-        <table className="table">
-          <thead>
-            <tr><th>Case ID</th><th>Date</th><th>Status</th><th>Total</th><th>Paid</th><th>Balance</th></tr>
-          </thead>
-          <tbody>
-            {cases.map((c) => (
-              <tr key={c.case_id}>
-                <td>{c.case_id}</td>
-                <td>{new Date(c.created_at).toLocaleString()}</td>
-                <td>{c.status}</td>
-                <td>{c.total}</td>
-                <td>{c.paid}</td>
-                <td>{c.balance}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+    <div className="sr-page">
+      <div className="sr-card">
+        <div className="qs-header-row">
+          <div>
+            <h1 className="qs-heading" style={{ fontSize: '1.3rem' }}>Online Report</h1>
+            <p className="inv-subtitle">
+              Signed in as <strong>{user?.fullName}</strong> (Patient Number {user?.userid}, MRN {user?.mrn})
+            </p>
+          </div>
+        </div>
+        {notice && <p className="toast ok" role="status">{notice}</p>}
+        {error && <p className="error">{error}</p>}
+        {loading ? (
+          <p className="muted">Loading your reports…</p>
+        ) : cases.length === 0 ? (
+          <div className="ar-empty-box">
+            No reports available yet. Your reports will appear here once a case is ready.
+          </div>
+        ) : (
+          <div className="qs-table-card">
+            <div className="qs-table-scroll">
+              <table className="qs-table">
+                <thead>
+                  <tr>
+                    <th>CASE ID</th>
+                    <th>DATE</th>
+                    <th>STATUS</th>
+                    <th style={{ textAlign: 'right' }}>TOTAL</th>
+                    <th style={{ textAlign: 'right' }}>PAID</th>
+                    <th style={{ textAlign: 'right' }}>BALANCE</th>
+                    <th style={{ textAlign: 'center' }}>ACTIONS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cases.map((c) => {
+                    const ready = c.status === 'READY' || c.status === 'PRINTED';
+                    return (
+                      <tr key={c.case_id}>
+                        <td><strong>{c.case_id}</strong></td>
+                        <td>{new Date(c.created_at).toLocaleString()}</td>
+                        <td>
+                          <span className={`status-pill ${ready ? 'pill-ok' : 'pill-warn'}`}>
+                            {c.status}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>{money(c.net ?? c.total)}</td>
+                        <td style={{ textAlign: 'right' }}>{money(c.paid)}</td>
+                        <td style={{ textAlign: 'right' }}>{money(c.balance)}</td>
+                        <td style={{ textAlign: 'center' }}>
+                          <span className="action-buttons">
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              onClick={() => setReportCaseId(c.case_id)}
+                            >
+                              Preview
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              disabled={!ready || busyId === c.case_id}
+                              onClick={() => void savePdf(c.case_id)}
+                            >
+                              {busyId === c.case_id ? 'Downloading…' : 'Save PDF'}
+                            </button>
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+      {reportCaseId && <ReportPreviewModal caseId={reportCaseId} onClose={() => setReportCaseId(null)} />}
     </div>
   );
 }

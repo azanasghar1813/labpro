@@ -212,17 +212,17 @@ export default function Reports() {
   }, [cases, searchQ, sortKey, sortDir]);
 
   const kpiStats = useMemo(() => {
-    let sumTotal = 0;
+    let sumNet = 0;
     let sumPaid = 0;
     let sumDue = 0;
     for (const c of filteredAndSorted) {
-      sumTotal += Number(c.total || 0);
+      sumNet += Number(c.net ?? c.total ?? 0);
       sumPaid += Number(c.paid || 0) + Number(c.due_paid || 0);
       sumDue += Number(c.balance || 0);
     }
     return {
       count: filteredAndSorted.length,
-      sumTotal,
+      sumTotal: sumNet,
       sumPaid,
       sumDue,
     };
@@ -538,7 +538,7 @@ export default function Reports() {
                           <td style={{ textAlign: 'right' }}>{money(Number(c.paid) + Number(c.due_paid))}</td>
                         )}
                         {visibleCols.balance && (
-                          <td style={{ textAlign: 'right', fontWeight: 700, color: Number(c.balance) > 0 ? '#dc2626' : '#0f172a' }}>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: Number(c.balance) > 0 ? '#dc2626' : undefined }}>
                             {money(c.balance)}
                           </td>
                         )}
@@ -573,8 +573,8 @@ export default function Reports() {
                         )}
                       </tr>
                       {whatsappCaseId === c.case_id && (
-                        <tr>
-                          <td colSpan={visibleColCount} style={{ background: '#f8fafc' }}>
+                        <tr className="expanded-row">
+                          <td colSpan={visibleColCount}>
                             <WhatsAppBox
                               caseId={c.case_id}
                               kind="report"

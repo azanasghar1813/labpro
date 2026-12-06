@@ -5,9 +5,9 @@
   "description": "LabPro WhatsApp Agent — Electron tray app exposing the local 127.0.0.1:3001 contract (GET /status, /health, /version; POST /send, /render). Original implementation.",
   "main": "src/main.js",
   "scripts": {
-    "dev": "electron .",
+    "dev": "node scripts/start.js",
     "server": "node src/server.js",
-    "start": "electron .",
+    "start": "node scripts/start.js",
     "build:exe": "electron-builder --win nsis"
   },
   "dependencies": {

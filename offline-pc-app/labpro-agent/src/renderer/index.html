@@ -17,11 +17,11 @@
 </head>
 <body>
   <h1>LabPro Local Agent</h1>
-  <p class="sub">Tayyaba Medical Store &amp; Laboratory · Background Tray Service</p>
+  <p class="sub">Tayyaba Medical Centre &amp; Clinical Laboratory · Background Tray Service</p>
 
   <div class="card">
-    <div class="row"><span>Printing Agent (127.0.0.1:59160)</span><span class="ok">Running</span></div>
-    <div class="row"><span>Offline API (127.0.0.1:4001)</span><span class="ok">Active</span></div>
+    <div class="row"><span>Printing Agent (127.0.0.1:59160)</span><span id="printStatus" class="ok">Checking…</span></div>
+    <div class="row"><span>Offline API (127.0.0.1:4001)</span><span id="apiStatus" class="ok">Checking…</span></div>
   </div>
 
   <div class="card">
@@ -36,6 +36,12 @@
   <script>
     async function refresh() {
       const s = await window.labproAgent.getStatus();
+      const ps = document.getElementById('printStatus');
+      const as = document.getElementById('apiStatus');
+      ps.textContent = s.printReady ? 'Running' : 'Stopped';
+      ps.className = s.printReady ? 'ok' : 'err';
+      as.textContent = s.apiReady ? 'Active' : 'Unavailable';
+      as.className = s.apiReady ? 'ok' : 'err';
       document.getElementById('pending').textContent = s.pendingOutbox ?? 0;
       document.getElementById('lastSync').textContent = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleTimeString() : 'Waiting…';
       document.getElementById('err').textContent = s.lastError || '';

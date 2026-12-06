@@ -11,27 +11,38 @@ const { createProvider } = require('./providers');
 const resourcesUpdateCheck = path.join(process.resourcesPath || '', 'shared', 'update-check.js');
 const { checkForUpdate } = require(fs.existsSync(resourcesUpdateCheck) ? resourcesUpdateCheck : '../../shared/update-check');
 
-const dataDir = app.getPath('userData');
-const updatesDir = path.join(dataDir, 'updates');
+const dataDir = process.env.WA_DATA_DIR || path.join(__dirname, '..', 'data');
+const updatesDir = path.join(app.getPath('userData'), 'updates');
 
 let mainWindow = null;
 let tray = null;
-let renderWindow = null;
 let server = null;
 let provider = null;
 let lastEvent = null;
 
-// Hidden Chromium window used ONLY for POST /render (HTML -> PDF).
-function getRenderWindow() {
-  if (renderWindow && !renderWindow.isDestroyed()) return renderWindow;
-  renderWindow = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
-  return renderWindow;
-}
-
+// Fresh hidden Chromium window per render, recycled in finally with settle + timeout.
 async function renderPdf(html, pageSize) {
-  const win = getRenderWindow();
-  await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-  return win.webContents.printToPDF({ pageSize, printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+  const win = new BrowserWindow({
+    show: false,
+    width: 1200,
+    height: 1600,
+    webPreferences: { offscreen: true, webSecurity: false, sandbox: false },
+  });
+  try {
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    await new Promise((r) => setTimeout(r, 250));
+    const isThermal = pageSize === 'thermal';
+    const pdfPromise = win.webContents.printToPDF({
+      ...(isThermal ? { pageSize: { width: 3.15, height: 11.7 } } : { pageSize: pageSize || 'A4' }),
+      preferCSSPageSize: true,
+      printBackground: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    });
+    const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('printToPDF timed out')), 15000));
+    return await Promise.race([pdfPromise, timeoutPromise]);
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
 }
 
 function createWindow() {
@@ -50,16 +61,21 @@ function createWindow() {
 }
 
 function createTray() {
-  tray = new Tray(path.join(__dirname, 'renderer', 'tray.png'));
-  const menu = Menu.buildFromTemplate([
-    { label: 'Show WhatsApp Agent', click: () => { mainWindow.show(); } },
-    { label: 'Check for update', click: () => { void doUpdateCheck(true); } },
-    { type: 'separator' },
-    { label: 'Quit', click: () => { app.quitting = true; app.quit(); } },
-  ]);
-  tray.setToolTip('TayyahLab Pro WhatsApp Agent — Running in background');
-  tray.setContextMenu(menu);
-  tray.on('click', () => mainWindow.show());
+  try {
+    tray = new Tray(path.join(__dirname, 'renderer', 'tray.png'));
+    const menu = Menu.buildFromTemplate([
+      { label: 'Show WhatsApp Agent', click: () => { mainWindow.show(); } },
+      { label: 'Check for update', click: () => { void doUpdateCheck(true); } },
+      { type: 'separator' },
+      { label: 'Quit', click: () => { app.quitting = true; app.quit(); } },
+    ]);
+    tray.setToolTip('TayyahLab Pro WhatsApp Agent — Running in background');
+    tray.setContextMenu(menu);
+    tray.on('click', () => mainWindow.show());
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn(`Tray unavailable: ${err.message}`);
+  }
 }
 
 function pushState() {
@@ -86,6 +102,17 @@ async function handleDeepLink(url) {
     const message = u.searchParams.get('message');
     const mediaPath = u.searchParams.get('mediaPath');
     if (!phone || (!message && !mediaPath)) return;
+    const preview = message ? message.slice(0, 140) : `(file: ${mediaPath})`;
+    const choice = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      buttons: ['Send', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Confirm WhatsApp Message',
+      message: `Send WhatsApp message to ${phone}?`,
+      detail: preview,
+    });
+    if (choice.response !== 0) return;
     const out = await provider.send({ phone, message, mediaPath });
     lastEvent = { type: 'sent', phone, messageId: out.messageId, at: new Date().toISOString() };
     pushState();
@@ -106,11 +133,13 @@ app.whenReady().then(async () => {
   });
   try { app.setAsDefaultProtocolClient('mywhatsapp'); } catch { /* protocol registration is best-effort on Linux */ }
 
+  let desktopPath;
+  try { desktopPath = app.getPath('desktop'); } catch { desktopPath = undefined; }
   provider = createProvider(config, dataDir);
   server = createServer({
     provider,
     renderPdf,
-    dataDir,
+    desktopPath,
     onEvent: (ev) => { lastEvent = { ...ev, at: new Date().toISOString() }; pushState(); },
   });
   await server.start();
@@ -136,7 +165,8 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('check-update', async () => doUpdateCheck(true));
   ipcMain.handle('open-desktop-folder', async () => {
-    const dir = path.join(require('os').homedir(), 'Desktop');
+    let dir;
+    try { dir = app.getPath('desktop'); } catch { dir = path.join(require('os').homedir(), 'Desktop'); }
     fs.mkdirSync(dir, { recursive: true });
     await shell.openPath(dir);
     return true;
@@ -147,4 +177,15 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', (e) => { e.preventDefault(); /* tray app: keep running */ });
-app.on('before-quit', async () => { if (server) await server.stop(); });
+let isQuitting = false;
+app.on('before-quit', async (e) => {
+  if (isQuitting) return;
+  isQuitting = true;
+  e.preventDefault();
+  try {
+    if (server) await server.stop();
+    if (provider && typeof provider.destroy === 'function') await provider.destroy();
+  } finally {
+    app.exit(0);
+  }
+});

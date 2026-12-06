@@ -94,9 +94,13 @@ app.whenReady().then(async () => {
     dataDir,
     onEvent: (ev) => { lastEvent = { ...ev, at: new Date().toISOString() }; pushState(); },
   });
-  await server.start();
+  try {
+    await server.start();
+  } catch (err) {
+    lastEvent = { type: 'server-error', message: `Could not bind port ${config.port}: ${err.message}`, at: new Date().toISOString() };
+  }
   createWindow();
-  createTray();
+  try { createTray(); } catch { /* tray unavailable on this desktop */ }
   void doUpdateCheck(false);
   setInterval(() => pushState(), 5000);
 
@@ -117,7 +121,8 @@ app.whenReady().then(async () => {
     return true;
   });
   ipcMain.handle('open-desktop-folder', async () => {
-    const dir = path.join(os.homedir(), 'Desktop');
+    let dir;
+    try { dir = app.getPath('desktop'); } catch { dir = path.join(os.homedir(), 'Desktop'); }
     fs.mkdirSync(dir, { recursive: true });
     await shell.openPath(dir);
     return true;
@@ -125,4 +130,14 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', (e) => { e.preventDefault(); /* tray app: keep running */ });
-app.on('before-quit', async () => { if (server) await server.stop(); });
+let isQuitting = false;
+app.on('before-quit', async (e) => {
+  if (isQuitting) return;
+  isQuitting = true;
+  e.preventDefault();
+  try {
+    if (server) await server.stop();
+  } finally {
+    app.exit(0);
+  }
+});

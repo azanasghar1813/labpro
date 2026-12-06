@@ -65,9 +65,13 @@
     $('reason').textContent = state.reason || '—';
     $('sendBtn').disabled = !state.connected;
     const qrCard = $('qrCard');
-    if (state.qrAvailable) {
+    if (state.qrAvailable && state.qrDataUrl) {
       qrCard.style.display = 'block';
-      const qr = await fetch('http://127.0.0.1:3001/qr').then((r) => r.json()).catch(() => null);
+      $('qr').src = state.qrDataUrl;
+      $('qr').style.display = 'block';
+    } else if (state.qrAvailable) {
+      qrCard.style.display = 'block';
+      const qr = await fetch('/qr').then((r) => r.json()).catch(() => null);
       if (qr && qr.qrDataUrl) { $('qr').src = qr.qrDataUrl; $('qr').style.display = 'block'; }
     } else { qrCard.style.display = 'none'; }
     if (state.lastEvent) $('lastEvent').textContent = 'Last event: ' + JSON.stringify(state.lastEvent);

@@ -198,6 +198,7 @@ class _ResultEntryScreenState extends State<ResultEntryScreen> {
             TextEditingController(text: p.resultValue ?? '');
       }
       _singleController.text = detail.resultValue ?? '';
+      _singleCommentsController.clear();
       setState(() {
         _detail = detail;
         _loading = false;
@@ -206,6 +207,12 @@ class _ResultEntryScreenState extends State<ResultEntryScreen> {
       if (!mounted) return;
       setState(() {
         _error = e.message;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not load parameters: $e';
         _loading = false;
       });
     }

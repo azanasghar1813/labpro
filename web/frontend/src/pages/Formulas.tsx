@@ -19,7 +19,8 @@ interface Formula {
 // eGFR (CKD-EPI 2021, creatinine in mg/dL) — the preset from §3.23.
 // {age} and {sex} are patient chips; the creatinine parameter's {taid}
 // is substituted for CREATININE below when the preset is inserted.
-const EGFR_TEMPLATE = '142 * MIN({CREAT} / 0.9, 1) ^ -0.302 * MAX({CREAT} / 0.9, 1) ^ -1.200 * 0.9938 ^ {age}';
+const EGFR_TEMPLATE =
+  'IF({sex} == "female", 142 * MIN({CREAT} / 0.7, 1) ^ -0.241 * MAX({CREAT} / 0.7, 1) ^ -1.200 * 0.9938 ^ {age} * 1.012, 142 * MIN({CREAT} / 0.9, 1) ^ -0.302 * MAX({CREAT} / 0.9, 1) ^ -1.200 * 0.9938 ^ {age})';
 
 export default function Formulas() {
   const [tests, setTests] = useState<{ id: number; name: string }[]>([]);

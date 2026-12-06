@@ -144,7 +144,7 @@ class CaseTest {
         resultValue: json['result_value']?.toString(),
         flag: _asString(json['flag']),
         isUrgent: json['is_urgent'] == 1 || json['is_urgent'] == true,
-        isCollected: json['is_collected'] != 0,
+        isCollected: json['is_collected'] == 1 || json['is_collected'] == true,
       );
 
   final int id; // case_test id — used for the parameters / results APIs
@@ -480,7 +480,7 @@ class CaseTestDetail {
   });
 
   factory CaseTestDetail.fromJson(Map<String, dynamic> json) {
-    final ct = (json['caseTest'] as Map).cast<String, dynamic>();
+    final ct = (json['caseTest'] as Map?)?.cast<String, dynamic>() ?? {};
     return CaseTestDetail(
       id: _asInt(ct['id']),
       caseId: _asString(ct['case_code']),

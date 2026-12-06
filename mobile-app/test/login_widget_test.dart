@@ -16,7 +16,7 @@ void main() {
     );
 
     expect(find.text('TayyahLab Pro'), findsOneWidget);
-    expect(find.text('Tayyah Medical Store'), findsOneWidget);
+    expect(find.text('Tayyaba Medical Centre & Clinical Laboratory'), findsOneWidget);
     expect(find.text('Lab'), findsOneWidget);
     expect(find.text('Sign In'), findsOneWidget);
     expect(find.text('API Base URL'), findsOneWidget);

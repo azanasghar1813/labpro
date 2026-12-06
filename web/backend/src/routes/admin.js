@@ -78,6 +78,17 @@ router.post('/operators', requirePermission('Operator'), async (req, res, next) 
     const wanted = [...new Set(b.permissions || [])];
     const unknown = wanted.filter((p) => !permByName.has(p));
     if (unknown.length > 0) return bad(res, `Unknown permission(s): ${unknown.join(', ')}.`);
+    const callerIsAdmin = String(req.user.role || '').toUpperCase() === 'ADMIN';
+    if (!callerIsAdmin) {
+      if (String(b.role || '').toUpperCase() === 'ADMIN') {
+        return res.status(403).json({ error: 'Forbidden', message: 'Only an Admin can assign the ADMIN role.' });
+      }
+      const callerPerms = new Set(req.user.permissions || []);
+      const escalated = wanted.filter((p) => !callerPerms.has(p));
+      if (escalated.length > 0) {
+        return res.status(403).json({ error: 'Forbidden', message: `Cannot grant permissions you do not hold: ${escalated.join(', ')}.` });
+      }
+    }
     const hash = await bcrypt.hash(String(b.password), 10);
     await conn.beginTransaction();
     let opId;
@@ -115,6 +126,22 @@ router.put('/operators/:id', requirePermission('Operator'), async (req, res, nex
     if (wanted) {
       const unknown = wanted.filter((p) => !permByName.has(p));
       if (unknown.length > 0) return bad(res, `Unknown permission(s): ${unknown.join(', ')}.`);
+    }
+    const callerIsAdmin = String(req.user.role || '').toUpperCase() === 'ADMIN';
+    if (!callerIsAdmin) {
+      if (existing.id === req.user.id && (b.role !== undefined || wanted !== null)) {
+        return res.status(403).json({ error: 'Forbidden', message: 'You cannot modify your own role or permissions.' });
+      }
+      if (String(b.role || '').toUpperCase() === 'ADMIN') {
+        return res.status(403).json({ error: 'Forbidden', message: 'Only an Admin can assign the ADMIN role.' });
+      }
+      if (wanted) {
+        const callerPerms = new Set(req.user.permissions || []);
+        const escalated = wanted.filter((p) => !callerPerms.has(p));
+        if (escalated.length > 0) {
+          return res.status(403).json({ error: 'Forbidden', message: `Cannot grant permissions you do not hold: ${escalated.join(', ')}.` });
+        }
+      }
     }
     await conn.beginTransaction();
     const fields = [];
@@ -1281,20 +1308,22 @@ router.get('/signatures', requirePermission('Signature'), async (req, res, next)
       'SELECT slot_number, doctor_name, qualifications, role, is_active, position_in_report, signature_image_path FROM signatures WHERE lab_id = ? ORDER BY slot_number',
       [labIdOf(req)],
     );
-    // Guarantee all 8 slots exist (seed creates them; a fresh lab may not).
+    const bySlot = new Map(rows.map((r) => [r.slot_number, signaturePublic(r)]));
+    const signatures = [];
     for (let slot = 1; slot <= 8; slot += 1) {
-      if (!rows.some((r) => r.slot_number === slot)) {
-        await pool.query(
-          'INSERT INTO signatures (lab_id, slot_number, position_in_report) VALUES (?,?,?)',
-          [labIdOf(req), slot, 'Left'],
-        );
-      }
+      signatures.push(
+        bySlot.get(slot) || {
+          slotNumber: slot,
+          doctorName: null,
+          qualifications: null,
+          role: null,
+          isActive: false,
+          positionInReport: 'Left',
+          signatureImageUrl: null,
+        },
+      );
     }
-    const [all] = await pool.query(
-      'SELECT slot_number, doctor_name, qualifications, role, is_active, position_in_report, signature_image_path FROM signatures WHERE lab_id = ? ORDER BY slot_number',
-      [labIdOf(req)],
-    );
-    res.json({ signatures: all.map(signaturePublic) });
+    res.json({ signatures });
   } catch (err) { next(err); }
 });
 

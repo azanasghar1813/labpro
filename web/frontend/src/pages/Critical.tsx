@@ -136,7 +136,10 @@ export default function Critical() {
         case 'caseId': return r.case_id;
         case 'patientName': return r.full_name || '';
         case 'testName': return r.parameter || r.test_name || '';
-        case 'result': return r.result_value || '';
+        case 'result': {
+          const n = Number(r.result_value);
+          return r.result_value !== null && r.result_value !== '' && Number.isFinite(n) ? n : (r.result_value || '');
+        }
         case 'reportingTime': return new Date(r.entered_at || r.created_at).getTime() || 0;
         case 'flag': return r.flag || '';
         case 'consultant': return r.consultant || '';
@@ -301,7 +304,11 @@ export default function Critical() {
                         {visibleCols.result && <td><strong>{r.result_value}</strong></td>}
                         {visibleCols.normalRange && <td>{rangeText(r.ref_min, r.ref_max, r.units)}</td>}
                         {visibleCols.reportingTime && <td>{fmtDateTime(r.entered_at || r.created_at)}</td>}
-                        {visibleCols.flag && <td className="flag-out">{flagLabel(r.flag)}</td>}
+                        {visibleCols.flag && (
+                          <td className={/critical|high|low/i.test(r.flag || '') ? 'flag-out' : undefined}>
+                            {flagLabel(r.flag)}
+                          </td>
+                        )}
                         {visibleCols.consultant && <td>{r.consultant ?? '—'}</td>}
                         {visibleCols.collectionPoint && <td>{r.collection_point ?? '—'}</td>}
                         {visibleCols.panel && <td>{r.panel ?? '—'}</td>}

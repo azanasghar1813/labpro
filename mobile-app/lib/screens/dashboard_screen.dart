@@ -42,7 +42,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     try {
       final summary = await widget.api.dashboardSummary();
-      AgentStatusResponse? agents;
+      AgentStatus? agents;
       try {
         agents = await widget.api.agentStatus();
       } catch (_) {
@@ -58,6 +58,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted) return;
       setState(() {
         _error = e.message;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Failed to load dashboard: $e';
         _loading = false;
       });
     }
@@ -102,14 +108,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               child: Text(_error!),
             ),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.4,
-            children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cols = constraints.maxWidth >= 900 ? 4 : 2;
+              final ratio = constraints.maxWidth >= 900 ? 1.9 : 1.4;
+              return GridView.count(
+                crossAxisCount: cols,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: ratio,
+                children: [
               _CounterCard(
                 label: "Today's Patients",
                 value: s.todayPatients,
@@ -141,6 +151,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 color: Colors.purple,
               ),
             ],
+          );
+            },
           ),
           const SizedBox(height: 16),
           const Text('Desktop Agents',

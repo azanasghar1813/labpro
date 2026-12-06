@@ -42,7 +42,9 @@ const COLUMN_DEFS: { key: ColKey; label: string; defaultVisible: boolean }[] = [
 ];
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 function fmtDate(val: string | null | undefined): string {

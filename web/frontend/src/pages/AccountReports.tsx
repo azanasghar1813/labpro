@@ -51,7 +51,9 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 const rs = (n: number) =>
@@ -414,7 +416,19 @@ export default function AccountReports() {
                         <td><strong>{o.testName}</strong></td>
                         <td>{o.labName}</td>
                         <td>{o.patientName}</td>
-                        <td><span className="status-pill pill-ok">{o.status}</span></td>
+                        <td>
+                          <span
+                            className={`status-pill ${
+                              /ready|completed|received/i.test(o.status)
+                                ? 'pill-ok'
+                                : /pending|sent|ordered/i.test(o.status)
+                                  ? 'pill-warn'
+                                  : 'pill-muted'
+                            }`}
+                          >
+                            {o.status}
+                          </span>
+                        </td>
                         <td>{new Date(o.date).toLocaleDateString()}</td>
                       </tr>
                     ))}
@@ -590,7 +604,17 @@ export default function AccountReports() {
           </div>
 
           <div className="vf-filter-footer">
-            <button type="button" className="btn-outline" onClick={resetFilters}>
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={() => {
+                setDraftFrom(from);
+                setDraftTo(to);
+                setDraftCpId(cpId);
+                setDraftPanelId(panelId);
+                setShowFilters(false);
+              }}
+            >
               CANCEL
             </button>
             <button type="button" className="qs-filter-btn" onClick={applyFilters}>

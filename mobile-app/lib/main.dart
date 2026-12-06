@@ -33,6 +33,14 @@ class TayyahLabApp extends StatelessWidget {
         useMaterial3: true,
         appBarTheme: const AppBarTheme(centerTitle: false),
       ),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF0F766E),
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+        appBarTheme: const AppBarTheme(centerTitle: false),
+      ),
       home: StartupGate(api: api),
     );
   }
@@ -62,12 +70,12 @@ class _StartupGateState extends State<StartupGate> {
     return FutureBuilder<bool>(
       future: _restored,
       builder: (context, snapshot) {
-        if (!snapshot.hasData) {
+        if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        if (snapshot.data == true) {
+        if (!snapshot.hasError && snapshot.data == true) {
           return HomeScreen(api: widget.api);
         }
         return LoginScreen(api: widget.api);

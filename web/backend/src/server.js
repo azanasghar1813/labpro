@@ -17,6 +17,7 @@ const agentUpdatesRoutes = require('./routes/agent-updates');
 const path = require('path');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Simple in-memory rate limiter for login attempts (prevents brute force).
 const loginBuckets = new Map();
@@ -45,12 +46,13 @@ setInterval(() => {
 
 app.use(helmet());
 app.use(cors({ origin: config.corsOrigins, credentials: true }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 // Health check (no auth) — used by deployment checks and the runbook.
-app.get('/health', (req, res) => res.json({ status: 'ok', env: config.env }));
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 app.use('/api/v3/Auth/login', loginRateLimit);
+app.use('/api/v2/change-password', loginRateLimit);
 app.use('/api/v3/Auth', authRoutes);
 app.use('/api/v2/agent-updates', agentUpdatesRoutes);
 app.use('/api/v2', dashboardRoutes);

@@ -178,13 +178,14 @@ async function reportData(lab, c, tests, operatorName) {
   const outTests = [];
   let anyResult = false;
   for (const t of tests) {
+    if (t.printable === 0) continue;
     if (t.pattern === 'Collection') {
       const [params] = await pool.query(
         `SELECT st.id, st.name, st.units, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
                 st.display_number, r.result_value, r.flag, r.comments
          FROM sub_tests st
          LEFT JOIN case_results r ON r.sub_test_id = st.id AND r.case_test_id = ?
-         WHERE st.test_id = ? ORDER BY st.display_number`,
+         WHERE st.test_id = ? AND st.printable = 1 ORDER BY st.display_number`,
         [t.id, t.test_id],
       );
       const rows = params.map((p) => ({
@@ -748,8 +749,10 @@ router.post('/cases/:id/print', requireAnyPermission('Search', 'Result Entry', '
       if (!r.ok || out.success === false) {
         return res.status(502).json({ error: 'Bad Gateway', message: out.error || `Printing Agent answered but did not accept the print job (HTTP ${r.status}).`, agentInstalled: true });
       }
-      await pool.query('UPDATE cases SET is_printed = 1 WHERE id = ?', [c.id]);
-      await writeCaseOutbox(pool, c.id, 'UPDATE');
+      if (out.status !== 'saved-to-file') {
+        await pool.query('UPDATE cases SET is_printed = 1 WHERE id = ?', [c.id]);
+        try { await writeCaseOutbox(pool, c.id, 'UPDATE'); } catch { /* ignore outbox error after print */ }
+      }
       const where = out.status === 'saved-to-file'
         ? 'No printer is installed on this computer, so the job was saved as a PDF file.'
         : `Printed on ${out.printer || 'the default printer'}.`;
@@ -921,7 +924,11 @@ router.post('/summary/generate', requirePermission('Search'), async (req, res, n
       [req.user.lab_id, dateFrom, dateTo],
     );
     const cashReceived = round2(Number((payments.find((p) => p.payment_mode === 'Cash') || {}).total || 0));
-    const onlinePayment = round2(Number((payments.find((p) => p.payment_mode === 'Online') || {}).total || 0));
+    const onlinePayment = round2(
+      payments
+        .filter((p) => p.payment_mode !== 'Cash')
+        .reduce((acc, p) => acc + Number(p.total || 0), 0),
+    );
     const totals = rows.reduce((a, r) => ({
       total: round2(a.total + Number(r.total)),
       discount: round2(a.discount + Number(r.discount_amount)),

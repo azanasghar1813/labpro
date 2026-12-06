@@ -8,7 +8,9 @@ import { useState } from 'react';
 import { ApiError, downloadPost } from '../api';
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 export default function SummaryModal({ onClose }: { onClose: () => void }) {

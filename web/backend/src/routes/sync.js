@@ -41,11 +41,13 @@ const SYNC_PERMS = ['Reception', 'Search', 'Result Entry'];
 function bad(res, message) { return res.status(400).json({ error: 'Bad Request', message }); }
 function ts(v) { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : null; }
 
-// Server-wins check: true when the server row is newer than the payload.
+// Server-wins check: true when the server row is newer than the payload
+// (or when payload carries no timestamp).
 function serverWins(serverUpdatedAt, payloadUpdatedAt) {
   const s = ts(serverUpdatedAt);
   const p = ts(payloadUpdatedAt);
-  if (!s || !p) return false;
+  if (!s) return false;
+  if (!p) return true;
   return s.getTime() > p.getTime();
 }
 
@@ -95,10 +97,19 @@ async function pushPatient(conn, labId, p) {
     passport: p.passport || null, flight: p.flight || null, ward: p.ward || 'OUTDOOR',
   };
   if (existing) {
+    const [[otherLab]] = await conn.query(
+      'SELECT 1 AS hit FROM cases WHERE patient_id = ? AND lab_id <> ? LIMIT 1',
+      [existing.id, labId],
+    );
+    if (otherLab) {
+      await logSync(conn, 'push', 'patients', existing.id, 'conflict-server-wins',
+        `KEY COLLISION: MRN ${p.mrn} belongs to another lab's patient. Server version kept; re-key the local patient (new MRN) to sync it.`);
+      return { serverId: existing.id, status: 'conflict-server-wins', message: `Key collision on MRN ${p.mrn}: belongs to another lab; re-key the local patient to sync it.` };
+    }
     await conn.query('UPDATE patients SET ? WHERE id = ?', [fields, existing.id]);
     return { serverId: existing.id, status: 'applied', message: 'Patient updated.' };
   }
-  const [ins] = await conn.query('INSERT INTO patients SET ?', { ...fields, password_hash: p.password_hash || null });
+  const [ins] = await conn.query('INSERT INTO patients SET ?', { ...fields, password_hash: null });
   return { serverId: ins.insertId, status: 'applied', message: 'Patient created.' };
 }
 
@@ -263,6 +274,21 @@ async function pushCasePayment(conn, labId, p, idMap) {
     'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by, created_at) VALUES (?,?,?,?,?,?)',
     [serverCaseId, p.payment_mode || 'Cash', p.amount ?? 0, p.is_due_payment ? 1 : 0, null, createdAt || new Date()],
   );
+  // Recompute case paid / due_paid / balance totals after applying payment.
+  const [[sums]] = await conn.query(
+    `SELECT
+       COALESCE(SUM(CASE WHEN is_due_payment = 0 THEN amount ELSE 0 END), 0) AS paid_sum,
+       COALESCE(SUM(CASE WHEN is_due_payment = 1 THEN amount ELSE 0 END), 0) AS due_sum
+     FROM case_payments WHERE case_id = ?`,
+    [serverCaseId],
+  );
+  const [[cRow]] = await conn.query('SELECT net FROM cases WHERE id = ?', [serverCaseId]);
+  if (cRow) {
+    const paidSum = Number(sums?.paid_sum || 0);
+    const dueSum = Number(sums?.due_sum || 0);
+    const balance = Math.max(0, Number(cRow.net || 0) - paidSum - dueSum);
+    await conn.query('UPDATE cases SET paid = ?, due_paid = ?, balance = ? WHERE id = ?', [paidSum, dueSum, balance, serverCaseId]);
+  }
   return { serverId: ins.insertId, status: 'applied', message: 'Payment recorded.' };
 }
 
@@ -296,6 +322,13 @@ router.post('/sync/push', requireAnyPermission(...SYNC_PERMS), async (req, res, 
       const payload = rec.payload || {};
       try {
         if (!SYNC_ENTITIES.includes(entity)) throw new Error(`Unknown entity: ${entity}`);
+        // Attach the local ids FIRST so parentOf() / failedParents can resolve
+        // child -> parent links before any natural-key fallback runs (LA-B3).
+        payload._local_id = rec.entity_id;
+        if (entity === 'cases') payload.patient_local_id = payload.patient_id;
+        if (entity === 'case_tests') payload.case_local_id = payload.case_id;
+        if (entity === 'case_results') payload.case_test_local_id = payload.case_test_id;
+        if (entity === 'case_payments') payload.case_local_id = payload.case_id;
         const parent = parentOf(entity, payload);
         if (parent && failedParents.has(parent)) {
           await logSync(conn, 'push', entity, rec.entity_id || 0, 'conflict-server-wins',
@@ -304,12 +337,6 @@ router.post('/sync/push', requireAnyPermission(...SYNC_PERMS), async (req, res, 
           failedParents.add(`${entity}:${rec.entity_id}`);
           continue;
         }
-        // Attach the local ids the handlers use to resolve references.
-        payload._local_id = rec.entity_id;
-        if (entity === 'cases') payload.patient_local_id = payload.patient_id;
-        if (entity === 'case_tests') payload.case_local_id = payload.case_id;
-        if (entity === 'case_results') payload.case_test_local_id = payload.case_test_id;
-        if (entity === 'case_payments') payload.case_local_id = payload.case_id;
         let out;
         if (entity === 'patients') out = await pushPatient(conn, req.user.lab_id, payload);
         else if (entity === 'cases') out = await pushCase(conn, req.user.lab_id, payload, idMap);
@@ -364,7 +391,11 @@ router.post('/sync/push', requireAnyPermission(...SYNC_PERMS), async (req, res, 
 // stay up to date with cloud & mobile work.
 router.get('/sync/pull', requireAnyPermission(...SYNC_PERMS), async (req, res, next) => {
   try {
-    const since = req.query.since ? ts(req.query.since) : null;
+    let since = null;
+    if (req.query.since !== undefined && String(req.query.since).trim() !== '') {
+      since = ts(req.query.since);
+      if (!since) return bad(res, 'since must be a valid ISO timestamp.');
+    }
     const sinceMysql = since ? mysqlDatetime(since) : null;
     const [tests] = await pool.query(
       `SELECT t.*, d.name AS department_name FROM tests t
@@ -380,11 +411,18 @@ router.get('/sync/pull', requireAnyPermission(...SYNC_PERMS), async (req, res, n
       `SELECT * FROM sync_log WHERE direction = 'push' AND status = 'conflict-server-wins' ORDER BY created_at DESC LIMIT 50`);
 
     // Clinical delta for two-way sync (ordered parent-first, natural keys attached).
+    // Scope patients strictly to this lab's cases and never expose password_hash.
     const timeClause = sinceMysql ? '>= ?' : '>= DATE_SUB(NOW(), INTERVAL 30 DAY)';
     const timeParam = sinceMysql ? [sinceMysql] : [];
     const [patients] = await pool.query(
-      `SELECT * FROM patients WHERE updated_at ${timeClause} ORDER BY id LIMIT 1000`,
-      timeParam,
+      `SELECT p.id, p.mrn, p.patient_number, p.full_name, p.phone, p.whatsapp_no,
+              p.age, p.age_unit, p.gender, p.cnic, p.email, p.address,
+              p.passport, p.flight, p.ward, p.created_at, p.updated_at
+       FROM patients p
+       WHERE p.id IN (SELECT DISTINCT patient_id FROM cases WHERE lab_id = ?)
+         AND p.updated_at ${timeClause}
+       ORDER BY p.id LIMIT 1000`,
+      [req.user.lab_id, ...timeParam],
     );
     const [cases] = await pool.query(
       `SELECT c.*, p.mrn AS patient_mrn

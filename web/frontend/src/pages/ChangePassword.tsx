@@ -25,6 +25,14 @@ export default function ChangePassword() {
   async function change(e: React.FormEvent) {
     e.preventDefault();
     if (!filled) return;
+    if (newPassword.length < 6) {
+      setError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirm password do not match.');
+      return;
+    }
     setBusy(true); setError(''); setToast('');
     try {
       const d = await api.post<{ message: string; signOut: boolean }>('/change-password', {

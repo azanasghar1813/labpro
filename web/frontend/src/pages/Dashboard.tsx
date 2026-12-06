@@ -212,17 +212,13 @@ export default function Dashboard() {
                 <button
                   className="agent-action-pill pill-warn-btn"
                   type="button"
-                  disabled={checkingTarget === 'offlineAgent'}
-                  onClick={() => void handleDownload('offlineAgent')}
+                  onClick={() => window.open(PRINTING_AGENT_URL, '_blank', 'noopener,noreferrer')}
                 >
-                  {checkingTarget === 'offlineAgent' ? 'Checking…' : 'Install agent'}
+                  Install agent
                 </button>
               )}
             </div>
             {printer === 'connected' && <p className="ok small">Ready to print slips &amp; barcodes.</p>}
-            {printer === 'not-installed' && downloadNotice?.target === 'offlineAgent' && (
-              <p className="muted small">{downloadNotice.text}</p>
-            )}
           </div>
 
           <div className="agent-mini-card">

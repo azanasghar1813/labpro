@@ -32,18 +32,23 @@ function badLogin(res, message) {
   return res.status(401).json({ error: 'Unauthorized', message });
 }
 
-async function loginLab(userid, password) {
-  const [rows] = await pool.query(
-    'SELECT id, lab_id, name, role, password_hash, allow_login FROM operators WHERE name = ?',
-    [userid],
-  );
+async function loginLab(userid, password, labname) {
+  const hasLab = typeof labname === 'string' && labname.trim().length > 0;
+  const [rows] = hasLab
+    ? await pool.query(
+        `SELECT o.id, o.lab_id, o.name, o.role, o.password_hash, o.allow_login
+         FROM operators o JOIN labs l ON l.id = o.lab_id
+         WHERE o.name = ? AND LOWER(l.name) = LOWER(?)
+         ORDER BY o.id`,
+        [userid, labname.trim()],
+      )
+    : await pool.query(
+        'SELECT id, lab_id, name, role, password_hash, allow_login FROM operators WHERE name = ? ORDER BY id',
+        [userid],
+      );
   if (rows.length === 0) return null;
-  let disabledMatch = false;
   for (const op of rows) {
-    if (!op.allow_login) {
-      disabledMatch = true;
-      continue;
-    }
+    if (!op.allow_login) continue;
     const ok = await bcrypt.compare(password, op.password_hash);
     if (!ok) continue;
     const [permRows] = await pool.query(
@@ -60,7 +65,7 @@ async function loginLab(userid, password) {
       permissions: permRows.map((r) => r.name),
     };
   }
-  return disabledMatch ? { disabled: true } : null;
+  return null;
 }
 
 // Patient login = the online-report login (Patient Number + Password).
@@ -113,11 +118,8 @@ router.post('/login', async (req, res, next) => {
 
     const account = loginType === 'Patient'
       ? await loginPatient(userid.trim(), password)
-      : await loginLab(userid.trim(), password);
+      : await loginLab(userid.trim(), password, labname);
 
-    if (account && account.disabled) {
-      return badLogin(res, 'This account is disabled. Please contact your lab administrator.');
-    }
     if (!account) {
       return badLogin(res, loginType === 'Patient'
         ? 'Invalid Patient Number or Password.'

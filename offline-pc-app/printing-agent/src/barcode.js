@@ -32,7 +32,8 @@ function barcodePdf({ text, kind = 'code128', format = 'a4' }) {
       const x = doc.page.margins.left + (pageW - imgW) / 2;
       doc.image(img, x, doc.y, { width: imgW });
       doc.moveDown(0.4);
-      doc.font('Helvetica').fontSize(11).text(String(text), { align: 'center' });
+      const safeLabel = String(text).replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+      doc.font('Helvetica').fontSize(11).text(safeLabel, { align: 'center' });
       doc.end();
     } catch (err) { reject(err); }
   }));

@@ -10,14 +10,31 @@ import { EMPTY_FILTERS } from '../clinical';
 
 export type FilterVariant = 'full' | 'worklist';
 
+let lookupsCache: Lookups | null = null;
+let lookupsPromise: Promise<Lookups> | null = null;
+
 export function useLookups() {
-  const [lookups, setLookups] = useState<Lookups | null>(null);
+  const [lookups, setLookups] = useState<Lookups | null>(lookupsCache);
   const [error, setError] = useState('');
   useEffect(() => {
-    api
-      .get<Lookups>('/lookups')
-      .then(setLookups)
-      .catch(() => setError('Could not load collection points, panels and consultants.'));
+    if (lookupsCache) {
+      setLookups(lookupsCache);
+      return;
+    }
+    let cancelled = false;
+    if (!lookupsPromise) {
+      lookupsPromise = api.get<Lookups>('/lookups').then((d) => {
+        lookupsCache = d;
+        return d;
+      }).catch((err) => {
+        lookupsPromise = null;
+        throw err;
+      });
+    }
+    lookupsPromise
+      .then((d) => { if (!cancelled) setLookups(d); })
+      .catch(() => { if (!cancelled) setError('Could not load collection points, panels and consultants.'); });
+    return () => { cancelled = true; };
   }, []);
   return { lookups, error };
 }
@@ -46,7 +63,7 @@ export default function CaseFilters({ filters, onChange, onRefresh, variant = 'f
         <button
           type="button"
           className="btn-outline"
-          onClick={() => onChange({ ...EMPTY_FILTERS, status: variant === 'worklist' ? 'ALL' : 'ALL' })}
+          onClick={() => onChange({ ...EMPTY_FILTERS, status: 'ALL' })}
         >
           Clear Filters
         </button>

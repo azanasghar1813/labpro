@@ -862,23 +862,35 @@ router.post('/lis/analysers/:id/test-connection', requirePermission('Result Entr
     const [[a]] = await pool.query('SELECT * FROM analysers WHERE id = ? AND lab_id = ?', [Number(req.params.id), labIdOf(req)]);
     if (!a) return notFound(res, 'Analyser not found.');
     if (a.connection_type === 'TCP Socket') {
+      const host = String(a.host || '').trim().toLowerCase();
+      const port = Number(a.port);
+      if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+        return res.json({ connected: false, message: 'Invalid host or port.' });
+      }
+      if (host === 'localhost' || host === '0.0.0.0' || host === '::1' || host.startsWith('127.') || host.startsWith('169.254.')) {
+        return bad(res, 'Loopback and cloud metadata addresses are not allowed for analyser TCP connections.');
+      }
       const ok = await new Promise((resolve) => {
-        const sock = net.connect({ host: a.host, port: a.port, timeout: 3000 });
+        const sock = net.connect({ host: a.host, port, timeout: 3000 });
         sock.once('connect', () => { sock.destroy(); resolve(true); });
         sock.once('timeout', () => { sock.destroy(); resolve(false); });
         sock.once('error', () => resolve(false));
       });
-      if (ok) return res.json({ connected: true, message: `Connected to ${a.host}:${a.port}.` });
-      return res.json({ connected: false, message: `Could not connect to ${a.host}:${a.port} (connection refused or timed out after 3 seconds). Check that the analyser is on and reachable.` });
+      if (ok) return res.json({ connected: true, message: `Connected to ${a.host}:${port}.` });
+      return res.json({ connected: false, message: `Could not connect to ${a.host}:${port} (connection refused or timed out after 3 seconds). Check that the analyser is on and reachable.` });
     }
     if (a.connection_type === 'CSV File') {
       if (!a.file_path) return res.json({ connected: false, message: 'No file path is configured for this analyser. Set the result-file path first.' });
+      const fp = String(a.file_path);
+      if (fp.includes('..') || /^\/(etc|proc|sys|dev|root)\b/i.test(fp) || /^[a-z]:\\windows\b/i.test(fp)) {
+        return bad(res, 'Restricted or unsafe file path.');
+      }
       try {
-        await fs.promises.access(a.file_path, fs.constants.R_OK);
-        const st = await fs.promises.stat(a.file_path);
-        return res.json({ connected: true, message: `Result file is readable: ${a.file_path} (${st.size} bytes).` });
+        await fs.promises.access(fp, fs.constants.R_OK);
+        const st = await fs.promises.stat(fp);
+        return res.json({ connected: true, message: `Result file is readable: ${fp} (${st.size} bytes).` });
       } catch {
-        return res.json({ connected: false, message: `Result file is not readable on this server: ${a.file_path}. Check the path and file permissions.` });
+        return res.json({ connected: false, message: `Result file is not readable on this server: ${fp}. Check the path and file permissions.` });
       }
     }
     return res.json({ connected: false, message: 'Serial analysers cannot be reached from this server (no serial port is available here). Use CSV File import for this analyser.' });
@@ -1150,13 +1162,21 @@ router.get('/phlebotomy', requirePermission('Phlebotomy'), async (req, res, next
 router.post('/phlebotomy/:caseId/collect', requirePermission('Phlebotomy'), async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
+    const [[lab]] = await conn.query('SELECT enable_phlebotomy FROM labs WHERE id = ?', [labIdOf(req)]);
+    if (!lab || lab.enable_phlebotomy !== 1) {
+      return bad(res, 'Phlebotomy is disabled for this lab.');
+    }
     await conn.beginTransaction();
     const [[c]] = await conn.query(
-      'SELECT id, case_id, home_sample_collection FROM cases WHERE (id = ? OR case_id = ?) AND lab_id = ? FOR UPDATE',
+      'SELECT id, case_id, home_sample_collection, collected_at FROM cases WHERE (id = ? OR case_id = ?) AND lab_id = ? FOR UPDATE',
       [req.params.caseId, req.params.caseId, labIdOf(req)],
     );
     if (!c) { await conn.rollback(); return notFound(res, 'Case not found.'); }
     if (c.home_sample_collection !== 1) { await conn.rollback(); return bad(res, 'This case is not a home sample collection.'); }
+    if (c.collected_at) {
+      await conn.rollback();
+      return res.json({ message: `Sample already collected for case ${c.case_id}.`, caseId: c.case_id });
+    }
     await conn.query('UPDATE case_tests SET is_collected = 1 WHERE case_id = ?', [c.id]);
     await writeCaseTestsOutboxForCase(conn, c.id);
     await conn.query('UPDATE cases SET collected_by = ?, collected_at = NOW() WHERE id = ?', [req.user.id, c.id]);
@@ -1461,9 +1481,6 @@ router.get('/backup/download', requirePermission('Admin Panel'), async (req, res
 // string, or null when the file looks like one of our own dumps.
 function validateRestoreSql(sql) {
   if (!sql || sql.length < 100) return 'The file is too small to be a database backup.';
-  if (/\/\*![0-9]*/.test(sql)) {
-    // Allow standard mysqldump conditional comments only if they don't contain dangerous statements after stripping comment wrappers.
-  }
   const stripped = sql
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/--[^\r\n]*/g, ' ')
@@ -1471,10 +1488,10 @@ function validateRestoreSql(sql) {
     .replace(/\s+/g, ' ')
     .toLowerCase();
   const blocked = [
-    'drop database', 'create database', 'truncate ', 'grant ', 'revoke ', 'create user',
-    'alter user', 'drop user', 'alter table', 'create trigger', 'create procedure',
-    'create function', 'create event', 'set global', 'load_file', 'into outfile',
-    'into dumpfile', 'system ', 'flush privileges',
+    'drop database', 'drop table', 'create database', 'truncate ', 'delete ', 'update ',
+    'replace ', 'grant ', 'revoke ', 'create user', 'alter user', 'drop user', 'alter table',
+    'create trigger', 'create procedure', 'create function', 'create event', 'set global',
+    'load_file', 'into outfile', 'into dumpfile', 'system ', 'flush privileges',
   ];
   for (const b of blocked) {
     if (stripped.includes(b)) return `Restore rejected: the file contains a forbidden statement ("${b.trim()}"). Only table data from a TayyahLab Pro backup may be restored.`;
@@ -1656,6 +1673,13 @@ router.post('/delete-lab-data', requirePermission('Admin Panel'), async (req, re
     }
     await conn.beginTransaction();
     const labId = labIdOf(req);
+    const [labPatients] = await conn.query('SELECT DISTINCT patient_id FROM cases WHERE lab_id = ?', [labId]);
+    const labPatientIds = labPatients.map((r) => r.patient_id);
+    // Clear outbox rows for this lab's clinical entities before deleting them.
+    await conn.query(`DELETE FROM sync_outbox WHERE entity = 'cases' AND entity_id IN (SELECT id FROM cases WHERE lab_id = ?)`, [labId]);
+    await conn.query(`DELETE FROM sync_outbox WHERE entity = 'case_tests' AND entity_id IN (SELECT id FROM case_tests WHERE case_id IN (SELECT id FROM cases WHERE lab_id = ?))`, [labId]);
+    await conn.query(`DELETE FROM sync_outbox WHERE entity = 'case_results' AND entity_id IN (SELECT id FROM case_results WHERE case_test_id IN (SELECT id FROM case_tests WHERE case_id IN (SELECT id FROM cases WHERE lab_id = ?)))`, [labId]);
+    await conn.query(`DELETE FROM sync_outbox WHERE entity = 'case_payments' AND entity_id IN (SELECT id FROM case_payments WHERE case_id IN (SELECT id FROM cases WHERE lab_id = ?))`, [labId]);
     // Clinical data first (children before parents).
     await conn.query('DELETE FROM case_results WHERE case_test_id IN (SELECT id FROM case_tests WHERE case_id IN (SELECT id FROM cases WHERE lab_id = ?))', [labId]);
     await conn.query('DELETE FROM case_result_history WHERE case_test_id IN (SELECT id FROM case_tests WHERE case_id IN (SELECT id FROM cases WHERE lab_id = ?))', [labId]);
@@ -1663,8 +1687,13 @@ router.post('/delete-lab-data', requirePermission('Admin Panel'), async (req, re
     await conn.query('DELETE FROM case_payments WHERE case_id IN (SELECT id FROM cases WHERE lab_id = ?)', [labId]);
     await conn.query('DELETE FROM case_refunds WHERE case_id IN (SELECT id FROM cases WHERE lab_id = ?)', [labId]);
     const [caseDel] = await conn.query('DELETE FROM cases WHERE lab_id = ?', [labId]);
-    // Patients that no longer have any case anywhere.
-    await conn.query('DELETE FROM patients WHERE id NOT IN (SELECT patient_id FROM cases)');
+    // Only remove patients that belonged to this lab's deleted cases and have no cases left in any lab.
+    if (labPatientIds.length > 0) {
+      await conn.query(
+        'DELETE FROM patients WHERE id IN (?) AND id NOT IN (SELECT patient_id FROM cases)',
+        [labPatientIds],
+      );
+    }
     if (scope === 'all') {
       await conn.query('DELETE FROM inventory_transactions WHERE inventory_item_id IN (SELECT id FROM inventory_items WHERE lab_id = ?)', [labId]);
       await conn.query('DELETE FROM inventory_items WHERE lab_id = ?', [labId]);

@@ -18,7 +18,10 @@
 
 // Extract the value after a "Label:" up to the next "Label:" or end.
 function field(text, label, nextLabels) {
-  const pattern = new RegExp(`${label}:\\s*(.*?)\\s*(?=${nextLabels.map((l) => `${l}:`).join('|')}|$)`, 'i');
+  const tail = nextLabels && nextLabels.length > 0
+    ? `(?=\\s*(?:${nextLabels.map((l) => `${l}:`).join('|')})|$)`
+    : '$';
+  const pattern = new RegExp(`${label}:\\s*(.*?)\\s*${tail}`, 'i');
   const m = text.match(pattern);
   return m ? m[1].trim() : null;
 }

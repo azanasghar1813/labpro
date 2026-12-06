@@ -38,9 +38,10 @@ class BusinessProvider {
   async graph(pathSuffix, options) {
     const res = await fetch(`${GRAPH}/${this.config.phoneNumberId}${pathSuffix}`, {
       ...options,
+      signal: options?.signal || AbortSignal.timeout(15000),
       headers: {
         Authorization: `Bearer ${this.config.apiToken}`,
-        ...(options.headers || {}),
+        ...(options?.headers || {}),
       },
     });
     const body = await res.json().catch(() => ({}));
@@ -54,12 +55,20 @@ class BusinessProvider {
   // Upload a local media file to Meta and return its media id.
   async uploadMedia(mediaPath) {
     const stat = fs.statSync(mediaPath);
+    if (!stat.isFile()) throw new Error('Media path is not a file.');
     if (stat.size > this.config.maxFileBytes) throw new Error('Media file is larger than 10 MB.');
+    const ext = path.extname(mediaPath).toLowerCase();
+    const mime = ext === '.pdf' ? 'application/pdf'
+      : ext === '.png' ? 'image/png'
+      : (ext === '.jpg' || ext === '.jpeg') ? 'image/jpeg'
+      : ext === '.webp' ? 'image/webp'
+      : 'application/octet-stream';
     const form = new FormData();
     form.append('messaging_product', 'whatsapp');
-    form.append('file', new Blob([fs.readFileSync(mediaPath)]), path.basename(mediaPath));
+    form.append('file', new Blob([fs.readFileSync(mediaPath)], { type: mime }), path.basename(mediaPath));
     const res = await fetch(`${GRAPH}/${this.config.phoneNumberId}/media`, {
       method: 'POST',
+      signal: AbortSignal.timeout(20000),
       headers: { Authorization: `Bearer ${this.config.apiToken}` },
       body: form,
     });

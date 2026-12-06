@@ -222,7 +222,7 @@ export default function LIS() {
       <div className="sr-card">
         <div className="qs-header-row" style={{ marginBottom: '0.5rem' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a' }}>Import Results (CSV)</h3>
+            <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Import Results (CSV)</h3>
             <p className="muted small" style={{ margin: '0.2rem 0 0' }}>
               CSV columns: <code>case_id,test_name,parameter,value</code> — preview first; only matched rows are imported.
             </p>
@@ -283,7 +283,7 @@ export default function LIS() {
 
       <div className="sr-card">
         <div className="qs-header-row" style={{ marginBottom: '0.65rem' }}>
-          <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a' }}>Import History</h3>
+          <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Import History</h3>
           <span className="qs-count">{imports.length} import{imports.length === 1 ? '' : 's'}</span>
         </div>
         <div className="qs-table-card">

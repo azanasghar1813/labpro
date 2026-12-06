@@ -4193,6 +4193,25 @@ html[data-theme="dark"] .status-pill.pill-muted {
   border: 1px solid rgba(148, 163, 184, 0.25);
 }
 
+html[data-theme="dark"] .status-pill.pill-info {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.32);
+}
+
+html[data-theme="dark"] .error,
+html[data-theme="dark"] .flag-out {
+  color: #f87171;
+}
+
+html[data-theme="dark"] .ok {
+  color: #34d399;
+}
+
+html[data-theme="dark"] .login-hero-curve path {
+  fill: #111827;
+}
+
 html[data-theme="dark"] .inv-warnings-bar,
 html[data-theme="dark"] .inv-warnings-list {
   background: rgba(245, 158, 11, 0.12);

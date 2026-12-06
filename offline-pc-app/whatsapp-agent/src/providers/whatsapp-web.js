@@ -79,7 +79,28 @@ class WebProvider {
       this.reason = `WhatsApp disconnected: ${reason}`;
       if (onEvent) onEvent({ type: 'disconnected', message: this.reason });
     });
-    await this.client.initialize();
+    try {
+      await this.client.initialize();
+    } catch (err) {
+      this.state = 'error';
+      this.reason = `WhatsApp Web launch failed: ${err.message}`;
+      if (onEvent) onEvent({ type: 'error', message: this.reason });
+    }
+  }
+
+  async destroy() {
+    if (this.client) {
+      try { await this.client.destroy(); } catch { /* ignore */ }
+      this.client = null;
+    }
+  }
+
+  async restart(onEvent) {
+    await this.destroy();
+    this.qrDataUrl = null;
+    this.state = this.Client ? 'qr-needed' : 'not-installed';
+    this.reason = null;
+    await this.start(onEvent);
   }
 
   async send({ phone, message, mediaPath }) {

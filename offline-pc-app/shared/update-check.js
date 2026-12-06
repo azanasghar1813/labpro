@@ -90,9 +90,9 @@ async function checkForUpdate({ manifestUrl, currentVersion, updatesDir, timeout
     try {
       res = await fetch(manifestUrl, { signal: controller.signal, headers: { Accept: 'application/json, text/plain' } });
     } finally { clearTimeout(timer); }
-    if (!res.ok) return { current: currentVersion, latest: null, upToDate: true, updateAvailable: false, downloadedPath: null, message: `Update check failed (HTTP ${res.status}).` };
+    if (!res.ok) return { current: currentVersion, latest: null, upToDate: false, updateAvailable: false, downloadedPath: null, message: `Update check failed (HTTP ${res.status}).` };
     const manifest = parseManifest(await res.text());
-    if (!manifest.version) return { current: currentVersion, latest: null, upToDate: true, updateAvailable: false, downloadedPath: null, message: 'Update manifest has no version.' };
+    if (!manifest.version) return { current: currentVersion, latest: null, upToDate: false, updateAvailable: false, downloadedPath: null, message: 'Update manifest has no version.' };
     if (compareVersions(manifest.version, currentVersion) <= 0) {
       return { current: currentVersion, latest: manifest.version, upToDate: true, updateAvailable: false, downloadedPath: null, message: 'Your software is up to date' };
     }
@@ -102,7 +102,7 @@ async function checkForUpdate({ manifestUrl, currentVersion, updatesDir, timeout
     fs.mkdirSync(updatesDir, { recursive: true });
     const fileName = path.basename(new URL(manifest.url).pathname) || `update-${manifest.version}`;
     const dest = path.join(updatesDir, fileName);
-    const dl = await fetch(manifest.url);
+    const dl = await fetch(manifest.url, { signal: AbortSignal.timeout(Math.max(timeoutMs, 15000)) });
     if (!dl.ok) throw new Error(`Download failed (HTTP ${dl.status}).`);
     const buf = Buffer.from(await dl.arrayBuffer());
     if (manifest.size && buf.length !== manifest.size) throw new Error(`Download size mismatch (got ${buf.length}, expected ${manifest.size}).`);
@@ -117,7 +117,7 @@ async function checkForUpdate({ manifestUrl, currentVersion, updatesDir, timeout
     }
     return { current: currentVersion, latest: manifest.version, upToDate: false, updateAvailable: true, downloadedPath: dest, message: `Update ${manifest.version} downloaded to ${dest}. Restart the agent to apply it.` };
   } catch (err) {
-    return { current: currentVersion, latest: null, upToDate: true, updateAvailable: false, downloadedPath: null, message: `Update check failed: ${err.message}` };
+    return { current: currentVersion, latest: null, upToDate: false, updateAvailable: false, downloadedPath: null, message: `Update check failed: ${err.message}` };
   }
 }
 

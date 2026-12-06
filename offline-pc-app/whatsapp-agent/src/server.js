@@ -29,21 +29,26 @@ const os = require('os');
 const path = require('path');
 const config = require('./config');
 
-function desktopDir() {
-  const d = path.join(os.homedir(), 'Desktop');
-  return d;
+function desktopDir(customDesktop) {
+  return customDesktop || path.join(os.homedir(), 'Desktop');
+}
+
+function toBool(v) {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== 0;
+  const s = String(v ?? '').trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'yes';
 }
 
 // Pick a PDF page size from an @page rule in the HTML, else A4.
-// (Chromium printToPDF honours @page size; we pass the size explicitly
-// so the choice is deterministic in both Electron and standalone runs.)
 function pageSizeFromHtml(html) {
-  const m = String(html).match(/@page\s*{[^}]*size\s*:\s*(A4|Letter|Legal|A3|A5)/i);
-  return m ? m[1] : 'A4';
+  const m = String(html).match(/@page\s*{[^}]*size\s*:\s*(A4|Letter|Legal|A3|A5|80mm(?:\s+\d+mm)?)/i);
+  return m ? (/^80mm/i.test(m[1]) ? 'thermal' : m[1]) : 'A4';
 }
 
-function createServer({ provider, renderPdf, dataDir, onEvent }) {
+function createServer({ provider, renderPdf, desktopPath, onEvent }) {
   const app = express();
+  app.disable('x-powered-by');
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10mb' }));
@@ -52,16 +57,18 @@ function createServer({ provider, renderPdf, dataDir, onEvent }) {
   function agentState() {
     const p = provider.status();
     const connected = provider.ready();
+    const qrDataUrl = provider.getQr ? provider.getQr() : null;
     return {
       status: connected ? 'online' : (p.state === 'not-configured' ? 'not-configured' : p.state),
       connected,
-      configured: provider.name === 'whatsapp-business' ? provider.ready() : provider.ready(),
+      configured: provider.ready(),
       provider: provider.name,
       providerLabel: provider.label,
       sessionState: p.state,
       version: config.version,
       reason: connected ? null : p.reason,
-      qrAvailable: Boolean(provider.getQr && provider.getQr()),
+      qrAvailable: Boolean(qrDataUrl),
+      qrDataUrl,
     };
   }
 
@@ -87,13 +94,16 @@ function createServer({ provider, renderPdf, dataDir, onEvent }) {
     if (!provider.ready()) {
       return res.status(503).json({ success: false, error: provider.status().reason || 'WhatsApp is not connected' });
     }
-    if ((!phone || !String(phone).trim()) || (!message && !mediaPath)) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    if (digits.length < 7 || digits.length > 15 || (!message && !mediaPath)) {
       return res.status(400).json({ success: false, error: 'Send failed' });
     }
     if (mediaPath) {
       try {
         const stat = fs.statSync(mediaPath);
-        if (stat.size > config.maxFileBytes) return res.status(400).json({ success: false, error: 'Send failed' });
+        if (!stat.isFile() || stat.size > config.maxFileBytes) {
+          return res.status(400).json({ success: false, error: 'Send failed' });
+        }
       } catch {
         return res.status(400).json({ success: false, error: 'Send failed' });
       }
@@ -125,8 +135,9 @@ function createServer({ provider, renderPdf, dataDir, onEvent }) {
       return res.status(500).json({ success: false, error: 'PDF rendering requires the Electron app (Chromium). Start the agent with: npm start' });
     }
     try {
+      const slipFlag = toBool(isSlip !== undefined ? isSlip : req.query.isSlip);
       const pdf = await renderPdf(html, pageSizeFromHtml(html));
-      const folder = path.join(desktopDir(), isSlip ? 'PDF Bills' : 'PDF Reports');
+      const folder = path.join(desktopDir(desktopPath), slipFlag ? 'PDF Bills' : 'PDF Reports');
       fs.mkdirSync(folder, { recursive: true });
       const base = String(req.query.name || '').replace(/[^A-Za-z0-9._-]+/g, '_') || `document-${Date.now()}`;
       const fileName = base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
@@ -139,6 +150,18 @@ function createServer({ provider, renderPdf, dataDir, onEvent }) {
     }
   });
 
+  app.post('/restart', async (req, res) => {
+    if (typeof provider.restart !== 'function') {
+      return res.json({ success: true, message: 'Provider does not require restart.' });
+    }
+    try {
+      await provider.restart(() => {});
+      return res.json({ success: true, state: agentState() });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // Unknown paths: the contract's exact 404 shape.
   app.use((req, res) => {
     res.status(404).json({ success: false, error: `Not found: ${req.method} ${req.path}` });
@@ -148,6 +171,9 @@ function createServer({ provider, renderPdf, dataDir, onEvent }) {
   app.use((err, req, res, next) => {
     if (err && err.type === 'entity.too.large') {
       return res.status(413).json({ success: false, error: 'Request is larger than 10 MB.' });
+    }
+    if (err && (err.type === 'entity.parse.failed' || err.status === 400)) {
+      return res.status(400).json({ success: false, error: 'Invalid JSON request body.' });
     }
     return res.status(500).json({ success: false, error: err.message || 'Internal error' });
   });
@@ -173,12 +199,19 @@ function createServer({ provider, renderPdf, dataDir, onEvent }) {
 // The real desktop app is `npm start` (Electron, with Chromium rendering).
 if (require.main === module) {
   const { createProvider } = require('./providers');
-  const provider = createProvider(config, path.join(__dirname, '..', 'data'));
-  const srv = createServer({ provider, renderPdf: null, dataDir: path.join(__dirname, '..', 'data') });
+  const sharedDataDir = process.env.WA_DATA_DIR || path.join(__dirname, '..', 'data');
+  const provider = createProvider(config, sharedDataDir);
+  const srv = createServer({ provider, renderPdf: null });
   srv.start()
-    .then(() => {
+    .then(async () => {
       // eslint-disable-next-line no-console
       console.log(`WhatsApp agent listening on http://${config.host}:${config.port} (standalone, no PDF rendering)`);
+      if (provider.start) {
+        provider.start(() => {}).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error(`Provider start failed: ${err.message}`);
+        });
+      }
       // eslint-disable-next-line no-console
       console.log(`Provider: ${provider.label} — configured: ${provider.ready()}`);
     })

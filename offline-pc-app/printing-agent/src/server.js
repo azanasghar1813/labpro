@@ -38,13 +38,15 @@ const { listPrinters, printFile } = require('./printers');
 const { JobStore, newJobId } = require('./jobs');
 const { barcodePdf } = require('./barcode');
 
-function createServer({ renderPdf, dataDir, onEvent }) {
+function createServer({ renderPdf, dataDir, onEvent } = {}) {
   const app = express();
-  app.use(cors());
+  app.disable('x-powered-by');
+  app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10mb' }));
 
-  const jobsDir = config.jobsDir || path.join(dataDir, 'jobs');
+  const resolvedDataDir = dataDir || path.join(__dirname, '..', 'data');
+  const jobsDir = config.jobsDir || path.join(resolvedDataDir, 'jobs');
   const store = new JobStore(jobsDir);
 
   async function statusPayload() {
@@ -83,10 +85,10 @@ function createServer({ renderPdf, dataDir, onEvent }) {
     }
     const jobId = newJobId();
     const outputPath = path.join(jobsDir, `${jobId}.pdf`);
-    const job = store.add({
+    store.add({
       id: jobId, type, format, copies, caseId: b.caseId || null,
       labCopy: Boolean(b.labCopy), printer: b.printer || config.printerName || null,
-      status: 'rendering', outputPath, createdAt: new Date().toISOString(),
+      status: 'rendering', outputPath: null, createdAt: new Date().toISOString(),
     });
     try {
       let pdf;
@@ -102,9 +104,9 @@ function createServer({ renderPdf, dataDir, onEvent }) {
           store.update(jobId, { status: 'failed', error: 'pdfBase64 is empty or larger than 10 MB.' });
           return res.status(400).json({ success: false, error: 'pdfBase64 is empty or larger than 10 MB.', jobId });
         }
-        if (pdf.slice(0, 4).toString() !== '%PDF') {
-          store.update(jobId, { status: 'failed', error: 'pdfBase64 is not a PDF.' });
-          return res.status(400).json({ success: false, error: 'pdfBase64 is not a PDF.', jobId });
+        if (pdf.slice(0, 4).toString() !== '%PDF' || !pdf.slice(-1024).toString().includes('%%EOF')) {
+          store.update(jobId, { status: 'failed', error: 'pdfBase64 is not a valid complete PDF.' });
+          return res.status(400).json({ success: false, error: 'pdfBase64 is not a valid complete PDF.', jobId });
         }
       } else if (b.html) {
         if (!renderPdf) {
@@ -119,7 +121,12 @@ function createServer({ renderPdf, dataDir, onEvent }) {
         store.update(jobId, { status: 'failed', error: 'Nothing to print: give pdfBase64, html, or (for barcode) text.' });
         return res.status(400).json({ success: false, error: 'Nothing to print: give pdfBase64, html, or (for barcode) text.', jobId });
       }
+      if (!pdf || pdf.length === 0 || pdf.slice(0, 4).toString() !== '%PDF') {
+        store.update(jobId, { status: 'failed', error: 'Rendered PDF is empty or invalid.' });
+        return res.status(500).json({ success: false, error: 'Rendered PDF is empty or invalid.', jobId });
+      }
       fs.writeFileSync(outputPath, pdf);
+      store.update(jobId, { outputPath });
       if (onEvent) onEvent({ type: 'job-rendered', jobId, outputPath });
 
       // A system printer, when one exists, gets the job via the spooler.
@@ -127,9 +134,13 @@ function createServer({ renderPdf, dataDir, onEvent }) {
       // honestly as saved-to-file, never claimed as printed.
       const printers = await listPrinters();
       const target = b.printer || config.printerName || (printers.find((p) => p.isDefault) || {}).name || null;
+      if (target && String(target).trim().startsWith('-')) {
+        store.update(jobId, { status: 'failed', error: 'Invalid printer name.' });
+        return res.status(400).json({ success: false, error: 'Invalid printer name.', jobId });
+      }
       if (!target) {
         store.update(jobId, { status: 'saved-to-file', printer: null });
-        return res.json({ success: true, jobId, status: 'saved-to-file', outputPath, printer: null, message: 'No system printer is installed on this computer. The print job was rendered to a PDF file.' });
+        return res.json({ success: true, jobId, status: 'saved-to-file', copies, outputPath, printer: null, message: 'No system printer is installed on this computer. The print job was rendered to a PDF file.' });
       }
       const printed = await printFile(outputPath, { printer: target, copies });
       if (!printed.ok) {
@@ -137,7 +148,7 @@ function createServer({ renderPdf, dataDir, onEvent }) {
         return res.status(502).json({ success: false, error: `Print job rendered but the printer rejected it: ${printed.error}`, jobId, status: 'print-failed', outputPath });
       }
       store.update(jobId, { status: 'printed', printer: target });
-      return res.json({ success: true, jobId, status: 'printed', outputPath, printer: target });
+      return res.json({ success: true, jobId, status: 'printed', copies, outputPath, printer: target });
     } catch (err) {
       store.update(jobId, { status: 'failed', error: err.message });
       return res.status(500).json({ success: false, error: `Print failed: ${err.message}`, jobId });
@@ -153,6 +164,9 @@ function createServer({ renderPdf, dataDir, onEvent }) {
     if (err && err.type === 'entity.too.large') {
       return res.status(413).json({ success: false, error: 'Request is larger than 10 MB.' });
     }
+    if (err && (err.type === 'entity.parse.failed' || err.status === 400)) {
+      return res.status(400).json({ success: false, error: 'Invalid JSON request body.' });
+    }
     return res.status(500).json({ success: false, error: err.message || 'Internal error' });
   });
 
@@ -161,6 +175,12 @@ function createServer({ renderPdf, dataDir, onEvent }) {
     app,
     jobsDir,
     statusPayload,
+    listen(port, host, cb) {
+      const targetPort = port !== undefined && port !== null ? port : config.port;
+      const targetHost = host || config.host;
+      server = app.listen(targetPort, targetHost, cb);
+      return server;
+    },
     start() {
       return new Promise((resolve, reject) => {
         server = app.listen(config.port, config.host, () => resolve(server));

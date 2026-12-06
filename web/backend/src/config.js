@@ -1,5 +1,6 @@
 // Central configuration, driven by environment variables.
 // Defaults are dev-only; staging/prod must set real values in .env.
+const crypto = require('crypto');
 require('dotenv').config();
 
 function required(name) {
@@ -8,7 +9,18 @@ function required(name) {
   return v;
 }
 
+function requiredProdSecret(name) {
+  const v = required(name);
+  if (/^change-me/i.test(v)) {
+    throw new Error(`Unsafe placeholder value for ${name} in production (see .env.example)`);
+  }
+  return v;
+}
+
 const env = process.env.NODE_ENV || 'development';
+const devEphemeralJwtSecret = crypto.randomBytes(32).toString('hex');
+const rawExpiresIn = (process.env.JWT_EXPIRES_IN || '12h').trim();
+const jwtExpiresIn = /^(\d+[smhdwy]?)$/i.test(rawExpiresIn) ? rawExpiresIn : '12h';
 
 module.exports = {
   env,
@@ -28,9 +40,9 @@ module.exports = {
     queueLimit: 0,
   },
   jwt: {
-    // In production a missing secret is a hard failure, not a silent default.
-    secret: env === 'production' ? required('JWT_SECRET') : (process.env.JWT_SECRET || 'dev-only-secret-change-me'),
-    expiresIn: process.env.JWT_EXPIRES_IN || '12h',
+    // In production a missing or placeholder secret is a hard failure.
+    secret: env === 'production' ? requiredProdSecret('JWT_SECRET') : (process.env.JWT_SECRET || devEphemeralJwtSecret),
+    expiresIn: jwtExpiresIn,
   },
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:4173')
     .split(',').map((s) => s.trim()).filter(Boolean),

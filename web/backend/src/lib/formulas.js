@@ -9,6 +9,12 @@
 const { create, all } = require('mathjs');
 
 const math = create(all, {});
+// Disable matrix/allocation/meta functions to prevent memory-exhaustion DoS (B-M15).
+const blockedFns = {};
+for (const fn of ['ones', 'zeros', 'range', 'identity', 'eye', 'matrix', 'sparse', 'diag', 'kron', 'resize', 'reshape', 'import', 'createUnit', 'evaluate', 'parse', 'compile', 'simplify', 'derivative']) {
+  blockedFns[fn] = () => { throw new Error(`Function "${fn}" is not allowed in formulas.`); };
+}
+math.import(blockedFns, { override: true });
 
 // Rewrite IF(cond, a, b) -> ((cond) ? (a) : (b)), handling nested IFs by
 // scanning for balanced parentheses.

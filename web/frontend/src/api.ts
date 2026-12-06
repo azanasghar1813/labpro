@@ -114,12 +114,14 @@ export async function loadEnv(): Promise<void> {
 
 async function fetchWithFailover(path: string, init?: RequestInit): Promise<Response> {
   await loadEnv();
+  const method = (init?.method || 'GET').toUpperCase();
+  const isSafeMethod = method === 'GET' || method === 'HEAD';
   const buildUrl = (base: string, v2Base: string) =>
     path.startsWith('http') ? path : `${v2Base}${path.replace(/^\//, '')}`;
   try {
     return await fetch(buildUrl(activeBase, apiUrl), init);
   } catch (err) {
-    if (activeBase === API_BASE && await trySwitchToLocalAgent()) {
+    if (isSafeMethod && activeBase === API_BASE && await trySwitchToLocalAgent()) {
       return fetch(buildUrl(LOCAL_AGENT_API, `${LOCAL_AGENT_API}/api/v2/`), init);
     }
     throw err;
@@ -158,10 +160,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (typeof window !== 'undefined') window.location.assign('/forbidden');
     throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
   }
-  if (res.status === 403) {
-    window.location.assign('/forbidden');
-    throw new ApiError(403, 'You do not have permission to do that.');
-  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (body as { message?: string }).message || `Request failed (${res.status})`);
   return body as T;
@@ -183,11 +181,6 @@ export async function downloadFile(path: string, filename: string): Promise<void
     const data = await res.json().catch(() => ({}));
     if (typeof window !== 'undefined') window.location.assign('/forbidden');
     throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
-  }
-  if (res.status === 403) {
-    const body = await res.json().catch(() => ({}));
-    if (typeof window !== 'undefined') window.location.assign('/forbidden');
-    throw new ApiError(403, (body as { message?: string }).message || 'You do not have permission to do that.');
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -258,10 +251,6 @@ export async function uploadFile<T>(path: string, form: FormData): Promise<T> {
     const data = await res.json().catch(() => ({}));
     if (typeof window !== 'undefined') window.location.assign('/forbidden');
     throw new ApiError(403, (data as { message?: string }).message || 'You do not have permission to do that.');
-  }
-  if (res.status === 403) {
-    window.location.assign('/forbidden');
-    throw new ApiError(403, 'You do not have permission to do that.');
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (body as { message?: string }).message || `Upload failed (${res.status})`);

@@ -50,6 +50,10 @@ export default function TestPrices() {
   }
 
   async function updatePrice(r: PriceRow) {
+    if (panelId) {
+      setError('Switch Panel to "Catalog prices (all panels)" to edit catalog prices, or use Panel Authorization for panel rates.');
+      return;
+    }
     const raw = edits[r.id];
     const price = Number(raw);
     if (raw === undefined || raw === '' || !Number.isFinite(price) || price < 0) {
@@ -96,7 +100,7 @@ export default function TestPrices() {
           <button type="button" className="btn-outline" onClick={() => void load(1, pageSize, q, panelId)}>Search</button>
           <button type="button" className="btn-outline" onClick={() => void exportCsv()}>Export</button>
         </div>
-        {panelId && <p className="muted small">Showing this panel&apos;s authorized prices where set; otherwise the catalog price.</p>}
+        {panelId && <p className="muted small">Showing this panel&apos;s authorized prices where set (read-only here — use Panel Authorization to edit panel rates).</p>}
       </div>
       {loading ? <p>Loading test prices…</p> : rows.length === 0 ? <p>No tests found.</p> : (
         <>
@@ -116,13 +120,14 @@ export default function TestPrices() {
                         type="number"
                         min={0}
                         step="0.01"
+                        disabled={Boolean(panelId)}
                         value={edited === undefined ? String(current) : edited}
                         onChange={(e) => setEdits({ ...edits, [r.id]: e.target.value })}
                         aria-label={`Price for ${r.name}`}
                       />
                     </td>
                     <td>
-                      <button type="button" className="btn-outline" disabled={!changed || busyId === r.id} onClick={() => void updatePrice(r)}>Update</button>
+                      <button type="button" className="btn-outline" disabled={Boolean(panelId) || !changed || busyId === r.id} onClick={() => void updatePrice(r)}>Update</button>
                     </td>
                   </tr>
                 );
