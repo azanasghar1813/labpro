@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface DateTimePickerProps {
   value: string; // YYYY-MM-DDTHH:mm
@@ -51,6 +52,7 @@ export default function DateTimePicker({ value, onChange, required, id, compact 
   const [open, setOpen] = useState(false);
   const [viewYear, setViewYear] = useState(selected.getFullYear());
   const [viewMonth, setViewMonth] = useState(selected.getMonth());
+  const [popPos, setPopPos] = useState<{ top: number; left: number; openUp: boolean }>({ top: 0, left: 0, openUp: false });
 
   const h24 = selected.getHours();
   const isPM = h24 >= 12;
@@ -60,7 +62,8 @@ export default function DateTimePicker({ value, onChange, required, id, compact 
   const [hourDraft, setHourDraft] = useState(pad2(h12));
   const [minDraft, setMinDraft] = useState(pad2(minute));
 
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setViewYear(selected.getFullYear());
@@ -69,12 +72,46 @@ export default function DateTimePicker({ value, onChange, required, id, compact 
     setMinDraft(pad2(minute));
   }, [selected, h12, minute]);
 
+  const updatePosition = useCallback(() => {
+    const trig = triggerRef.current;
+    if (!trig) return;
+    const rect = trig.getBoundingClientRect();
+    const popW = Math.min(448, window.innerWidth - 24);
+    const popH = popoverRef.current?.offsetHeight || 390;
+
+    const spaceBelow = window.innerHeight - rect.bottom - 10;
+    const spaceAbove = rect.top - 10;
+    const openUp = spaceBelow < popH && spaceAbove > spaceBelow;
+
+    let top = openUp ? rect.top - popH - 8 : rect.bottom + 8;
+    top = Math.max(10, Math.min(top, window.innerHeight - popH - 10));
+
+    let left = compact ? rect.right - popW : rect.left;
+    left = Math.max(12, Math.min(left, window.innerWidth - popW - 12));
+
+    setPopPos({ top, left, openUp });
+  }, [compact]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const raf = requestAnimationFrame(updatePosition);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, updatePosition]);
+
   useEffect(() => {
     if (!open) return;
     function onDocMouseDown(e: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      const target = e.target as Node;
+      if (triggerRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
+      setOpen(false);
     }
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') setOpen(false);
@@ -183,8 +220,153 @@ export default function DateTimePicker({ value, onChange, required, id, compact 
     return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   }
 
+  const popoverNode = open ? (
+    <div
+      ref={popoverRef}
+      className={`dtp-popover dtp-popover-portal ${popPos.openUp ? 'is-up' : ''}`}
+      style={{ top: popPos.top, left: popPos.left }}
+      role="dialog"
+      aria-label="Choose due date and time"
+    >
+      {/* Quick Presets */}
+      <div className="dtp-presets">
+        <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('plus2h')}>+2 Hours</button>
+        <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('plus4h')}>+4 Hours</button>
+        <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('today6pm')}>Today 6 PM</button>
+        <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('tomorrow9am')}>Tomorrow 9 AM</button>
+      </div>
+
+      <div className="dtp-body">
+        {/* Calendar Panel */}
+        <div className="dtp-cal">
+          <div className="dtp-cal-head">
+            <div className="dtp-month-label">
+              {MONTHS[viewMonth]} <span>{viewYear}</span>
+            </div>
+            <div className="dtp-nav-btns">
+              <button type="button" className="dtp-nav-btn" onClick={() => shiftMonth(-1)} aria-label="Previous month">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+              </button>
+              <button type="button" className="dtp-nav-btn" onClick={() => shiftMonth(1)} aria-label="Next month">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <div className="dtp-weekdays">
+            {WEEKDAYS.map((w) => <span key={w}>{w}</span>)}
+          </div>
+
+          <div className="dtp-days">
+            {calendarCells.map(({ date, inMonth }) => {
+              const isSel = isSameDay(date, selected);
+              const isToday = isSameDay(date, today);
+              return (
+                <button
+                  key={date.toISOString()}
+                  type="button"
+                  className={`dtp-day ${inMonth ? '' : 'is-out'} ${isSel ? 'is-selected' : ''} ${isToday ? 'is-today' : ''}`}
+                  onClick={() => updateDate(date.getFullYear(), date.getMonth(), date.getDate())}
+                >
+                  {date.getDate()}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Stepper + Editable Box Time Panel */}
+        <div className="dtp-time">
+          <div className="dtp-time-title">TIME</div>
+          <div className="dtp-stepper-row">
+            {/* Hour */}
+            <div className="dtp-step-col">
+              <button type="button" className="dtp-step-arrow" onClick={() => stepHour(1)} aria-label="Increase hour">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15" /></svg>
+              </button>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                className="dtp-step-input"
+                value={hourDraft}
+                aria-label="Hour"
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/\D/g, '').slice(0, 2);
+                  setHourDraft(val);
+                  const n = parseInt(val, 10);
+                  if (n >= 1 && n <= 12) updateTime(n, minute, isPM);
+                }}
+                onBlur={() => commitHourDraft(hourDraft)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp') { e.preventDefault(); stepHour(1); }
+                  if (e.key === 'ArrowDown') { e.preventDefault(); stepHour(-1); }
+                  if (e.key === 'Enter') { e.preventDefault(); commitHourDraft(hourDraft); }
+                }}
+              />
+              <button type="button" className="dtp-step-arrow" onClick={() => stepHour(-1)} aria-label="Decrease hour">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
+              </button>
+            </div>
+
+            <div className="dtp-step-colon" aria-hidden="true">
+              <span /><span />
+            </div>
+
+            {/* Minute */}
+            <div className="dtp-step-col">
+              <button type="button" className="dtp-step-arrow" onClick={() => stepMinute(1)} aria-label="Increase minute">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15" /></svg>
+              </button>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                className="dtp-step-input"
+                value={minDraft}
+                aria-label="Minute"
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/\D/g, '').slice(0, 2);
+                  setMinDraft(val);
+                  const n = parseInt(val, 10);
+                  if (!Number.isNaN(n) && n >= 0 && n <= 59) updateTime(h12, n, isPM);
+                }}
+                onBlur={() => commitMinDraft(minDraft)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp') { e.preventDefault(); stepMinute(1); }
+                  if (e.key === 'ArrowDown') { e.preventDefault(); stepMinute(-1); }
+                  if (e.key === 'Enter') { e.preventDefault(); commitMinDraft(minDraft); }
+                }}
+              />
+              <button type="button" className="dtp-step-arrow" onClick={() => stepMinute(-1)} aria-label="Decrease minute">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
+              </button>
+            </div>
+
+            {/* AM / PM toggle */}
+            <button
+              type="button"
+              className="dtp-ampm-toggle"
+              onClick={() => updateTime(h12, minute, !isPM)}
+              title="Click to switch AM / PM"
+            >
+              {isPM ? 'PM' : 'AM'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="dtp-footer">
+        <button type="button" className="dtp-foot-link" onClick={() => applyPreset('now')}>Now</button>
+        <button type="button" className="dtp-done-btn" onClick={() => setOpen(false)}>Done</button>
+      </div>
+    </div>
+  ) : null;
+
   return (
-    <div className={`dtp-root ${compact ? 'is-compact' : ''}`} ref={rootRef}>
+    <div className={`dtp-root ${compact ? 'is-compact' : ''}`}>
       {required && (
         <input
           type="text"
@@ -197,6 +379,7 @@ export default function DateTimePicker({ value, onChange, required, id, compact 
         />
       )}
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         className={`dtp-trigger ${compact ? 'is-compact' : ''} ${open ? 'is-open' : ''}`}
@@ -215,144 +398,7 @@ export default function DateTimePicker({ value, onChange, required, id, compact 
         </span>
       </button>
 
-      {open && (
-        <div className={`dtp-popover ${compact ? 'is-compact-pop' : ''}`} role="dialog" aria-label="Choose due date and time">
-          {/* Quick Presets */}
-          <div className="dtp-presets">
-            <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('plus2h')}>+2 Hours</button>
-            <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('plus4h')}>+4 Hours</button>
-            <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('today6pm')}>Today 6 PM</button>
-            <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('tomorrow9am')}>Tomorrow 9 AM</button>
-          </div>
-
-          <div className="dtp-body">
-            {/* Calendar Panel */}
-            <div className="dtp-cal">
-              <div className="dtp-cal-head">
-                <div className="dtp-month-label">
-                  {MONTHS[viewMonth]} <span>{viewYear}</span>
-                </div>
-                <div className="dtp-nav-btns">
-                  <button type="button" className="dtp-nav-btn" onClick={() => shiftMonth(-1)} aria-label="Previous month">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                  </button>
-                  <button type="button" className="dtp-nav-btn" onClick={() => shiftMonth(1)} aria-label="Next month">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-                  </button>
-                </div>
-              </div>
-
-              <div className="dtp-weekdays">
-                {WEEKDAYS.map((w) => <span key={w}>{w}</span>)}
-              </div>
-
-              <div className="dtp-days">
-                {calendarCells.map(({ date, inMonth }) => {
-                  const isSel = isSameDay(date, selected);
-                  const isToday = isSameDay(date, today);
-                  return (
-                    <button
-                      key={date.toISOString()}
-                      type="button"
-                      className={`dtp-day ${inMonth ? '' : 'is-out'} ${isSel ? 'is-selected' : ''} ${isToday ? 'is-today' : ''}`}
-                      onClick={() => updateDate(date.getFullYear(), date.getMonth(), date.getDate())}
-                    >
-                      {date.getDate()}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Stepper + Editable Box Time Panel */}
-            <div className="dtp-time">
-              <div className="dtp-time-title">TIME</div>
-              <div className="dtp-stepper-row">
-                {/* Hour */}
-                <div className="dtp-step-col">
-                  <button type="button" className="dtp-step-arrow" onClick={() => stepHour(1)} aria-label="Increase hour">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15" /></svg>
-                  </button>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={2}
-                    className="dtp-step-input"
-                    value={hourDraft}
-                    aria-label="Hour"
-                    onFocus={(e) => e.currentTarget.select()}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '').slice(0, 2);
-                      setHourDraft(val);
-                      const n = parseInt(val, 10);
-                      if (n >= 1 && n <= 12) updateTime(n, minute, isPM);
-                    }}
-                    onBlur={() => commitHourDraft(hourDraft)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'ArrowUp') { e.preventDefault(); stepHour(1); }
-                      if (e.key === 'ArrowDown') { e.preventDefault(); stepHour(-1); }
-                      if (e.key === 'Enter') { e.preventDefault(); commitHourDraft(hourDraft); }
-                    }}
-                  />
-                  <button type="button" className="dtp-step-arrow" onClick={() => stepHour(-1)} aria-label="Decrease hour">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
-                  </button>
-                </div>
-
-                <div className="dtp-step-colon" aria-hidden="true">
-                  <span /><span />
-                </div>
-
-                {/* Minute */}
-                <div className="dtp-step-col">
-                  <button type="button" className="dtp-step-arrow" onClick={() => stepMinute(1)} aria-label="Increase minute">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15" /></svg>
-                  </button>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={2}
-                    className="dtp-step-input"
-                    value={minDraft}
-                    aria-label="Minute"
-                    onFocus={(e) => e.currentTarget.select()}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '').slice(0, 2);
-                      setMinDraft(val);
-                      const n = parseInt(val, 10);
-                      if (!Number.isNaN(n) && n >= 0 && n <= 59) updateTime(h12, n, isPM);
-                    }}
-                    onBlur={() => commitMinDraft(minDraft)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'ArrowUp') { e.preventDefault(); stepMinute(1); }
-                      if (e.key === 'ArrowDown') { e.preventDefault(); stepMinute(-1); }
-                      if (e.key === 'Enter') { e.preventDefault(); commitMinDraft(minDraft); }
-                    }}
-                  />
-                  <button type="button" className="dtp-step-arrow" onClick={() => stepMinute(-1)} aria-label="Decrease minute">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
-                  </button>
-                </div>
-
-                {/* AM / PM toggle */}
-                <button
-                  type="button"
-                  className="dtp-ampm-toggle"
-                  onClick={() => updateTime(h12, minute, !isPM)}
-                  title="Click to switch AM / PM"
-                >
-                  {isPM ? 'PM' : 'AM'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="dtp-footer">
-            <button type="button" className="dtp-foot-link" onClick={() => applyPreset('now')}>Now</button>
-            <button type="button" className="dtp-done-btn" onClick={() => setOpen(false)}>Done</button>
-          </div>
-        </div>
-      )}
+      {popoverNode && createPortal(popoverNode, document.body)}
     </div>
   );
 }

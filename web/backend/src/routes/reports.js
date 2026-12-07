@@ -234,12 +234,13 @@ function printBlock(lab, c) {
   return null;
 }
 
-async function slipData(lab, c, tests) {
+async function slipData(lab, c, tests, operatorName) {
   const qrDataUrl = await QRCode.toDataURL(reportUrl(c.case_id), { width: 180, margin: 1 });
   return {
     lab: labPublic(lab),
     case: {
       id: c.id, caseId: c.case_id, createdAt: c.created_at, dueAt: c.due_at, status: c.status,
+      specimen: c.specimen || 'Taken in Lab',
       total: Number(c.total), discountPercent: Number(c.discount_percent), discountAmount: Number(c.discount_amount),
       discountReason: c.discount_reason, net: Number(c.net), paid: Number(c.paid),
       duePaid: Number(c.due_paid), balance: Number(c.balance),
@@ -254,6 +255,7 @@ async function slipData(lab, c, tests) {
       id: t.id, testId: t.test_id, name: t.test_name, charges: Number(t.charges),
       discount: Number(t.discount), net: Number(t.net), isUrgent: t.is_urgent, status: t.status,
     })),
+    printedBy: operatorName || 'Admin',
     reportUrl: reportUrl(c.case_id),
     qrDataUrl,
     allowPrintWithBalance: lab.allow_print_with_balance === 1,
@@ -331,19 +333,21 @@ async function reportData(lab, c, tests, operatorName) {
     lab: labPublic(lab),
     case: {
       id: c.id, caseId: c.case_id, createdAt: c.created_at, dueAt: c.due_at, status: c.status,
+      specimen: c.specimen || 'Taken in Lab',
       total: Number(c.total), net: Number(c.net), paid: Number(c.paid),
       duePaid: Number(c.due_paid), balance: Number(c.balance),
     },
     patient: {
-      mrn: c.mrn, fullName: c.full_name, phone: c.phone, age: c.age, ageUnit: c.age_unit, gender: c.gender,
+      mrn: c.mrn, patientNumber: c.patient_number, fullName: c.full_name, phone: c.phone,
+      age: c.age, ageUnit: c.age_unit, gender: c.gender, cnic: c.cnic, address: c.address,
     },
     collectionPoint: c.collection_point, panel: c.panel, consultant: c.consultant,
     tests: outTests,
     signatures: signatures.map((s) => ({ id: s.id, doctorName: s.doctor_name, qualifications: s.qualifications, position: s.position_in_report, signatureImageUrl: s.signature_image_path ? `/uploads/${s.signature_image_path}` : null })),
     history: history.map((h) => ({ id: h.id, parameter: h.parameter || 'Result', value: h.result_value, flag: h.flag || '', enteredAt: h.created_at, enteredBy: h.entered_by })),
     pathologist,
-    printedBy: operatorName,
     printedAt: new Date().toISOString(),
+    printedBy: operatorName || 'Admin',
     reportUrl: reportUrl(c.case_id),
     qrDataUrl: await QRCode.toDataURL(reportUrl(c.case_id), { width: 180, margin: 1 }),
     ready: anyResult,
@@ -458,7 +462,7 @@ router.get('/cases/:id/slip', requirePermission('Search'), async (req, res, next
     const c = await loadCase(req.params.id, req.user.lab_id);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
     const tests = await loadCaseTests(c.id);
-    res.json(await slipData(lab, c, tests));
+    res.json(await slipData(lab, c, tests, req.user.userid));
   } catch (err) { next(err); }
 });
 

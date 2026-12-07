@@ -151,25 +151,45 @@ export default function ResultEntryModal({
   const activeSignatures = lookups?.signatures.filter((s) => s.doctor_name) ?? [];
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-label="Edit Test Results">
-      <div className="modal modal-wide">
-        <h2>Edit Test Results</h2>
-        <p className="muted">
-          {info.full_name} — Case {info.case_code} — MRN {info.mrn}
-          {info.age !== null ? ` — ${info.age}${info.age_unit ?? ''}/${info.gender ?? ''}` : ''} — {info.test_name}
-        </p>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Edit Test Results — ${info.test_name}`}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="modal rem-modal">
+        <div className="rem-head">
+          <div>
+            <h2 className="rem-title">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+              </svg>
+              {info.test_name}
+            </h2>
+            <p className="rem-subtitle">
+              Case ID: {info.case_code} • MRN: {info.mrn} • {info.full_name}
+              {info.age !== null ? ` (${info.age}${info.age_unit ?? ''}/${info.gender ?? ''})` : ''}
+            </p>
+          </div>
+          <button type="button" className="psaved-close" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
         {toast && <p className="toast ok" role="status">{toast}</p>}
         {error && <p className="error" role="alert">{error}</p>}
 
-        <div className="form-grid">
+        <div className="rem-toolbar">
           <label className="checkbox-row"><input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} /> Urgent</label>
-          <label>Print Format
+          <label className="rem-ctrl">
+            <span>Print Format</span>
             <select value={printFormat} onChange={(e) => setPrintFormat(e.target.value as 'Standard' | 'Range Chart')}>
               <option value="Standard">Standard</option>
               <option value="Range Chart">Range Chart</option>
             </select>
           </label>
-          <label>Signature
+          <label className="rem-ctrl">
+            <span>Signature</span>
             <select value={signatureId} onChange={(e) => setSignatureId(e.target.value)}>
               <option value="">Select signature</option>
               {activeSignatures.map((s) => (
@@ -179,12 +199,9 @@ export default function ResultEntryModal({
               ))}
             </select>
           </label>
-          <span className="inline-row">
-            <button type="button" className="btn-outline" onClick={toggleHistory}>
-              {showHistory ? 'Hide History' : 'Show History'}
-            </button>
-            <button type="button" className="btn-outline" onClick={() => { setShowHistory(true); void loadHistory(); }}>History</button>
-          </span>
+          <button type="button" className="btn-outline" onClick={toggleHistory}>
+            {showHistory ? 'Hide History' : 'Show History'}
+          </button>
         </div>
 
         {showHistory && (
@@ -209,70 +226,144 @@ export default function ResultEntryModal({
           </div>
         )}
 
-        {info.pattern === 'Collection' && parameters.length === 0 && (
-          <p className="muted small" style={{ marginBottom: '0.5rem' }}>
-            No sub-test parameters are configured for this test yet (you can add parameters in <strong>Setting → Test Setting</strong>). Enter a summary result below to save and mark this test ready:
-          </p>
-        )}
-        {isCollection ? (
-          <table className="table result-table">
-            <thead>
-              <tr><th>Parameter</th><th>Result</th><th>Units</th><th>Ranges</th><th>Flag</th><th>Normal Range</th><th>Critical High / Low</th><th>Comments</th><th>Attach Image</th><th>Verify</th></tr>
-            </thead>
-            <tbody>
-              {parameters.map((p) => {
-                const row = rows[p.id] ?? { value: '', comments: '', attachment: '', attachmentName: '', verify: false };
-                const flag = computeFlag(row.value, p.ref_min, p.ref_max, p.min_critical, p.max_critical);
-                const v = Number(row.value);
-                return (
-                  <tr key={p.id}>
-                    <td>{p.name}</td>
-                    <td>
-                      <input className="result-input" value={row.value} onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], value: e.target.value } }))} placeholder="Result" aria-label={`Result ${p.name}`} />
-                      {printFormat === 'Range Chart' && Number.isFinite(v) && p.ref_min !== null && p.ref_max !== null && p.ref_max !== p.ref_min && (
-                        <span className="range-chart" title={`Range ${p.ref_min} – ${p.ref_max}`}>
-                          <span
-                            className="range-marker"
-                            style={{ left: `${Math.min(100, Math.max(0, ((v - (p.ref_min as number)) / ((p.ref_max as number) - (p.ref_min as number))) * 100))}%` }}
-                          />
+        <div className="rem-table-scroll">
+          {isCollection ? (
+            <table className="rem-table">
+              <thead>
+                <tr>
+                  <th>PARAMETER</th>
+                  <th>CURRENT RESULT</th>
+                  <th>ABNORMAL</th>
+                  <th>NORMAL RANGE</th>
+                  <th>UNITS</th>
+                  <th>CRITICAL HIGH / LOW</th>
+                  <th>COMMENTS</th>
+                  <th>ATTACH</th>
+                  <th>VERIFY</th>
+                </tr>
+              </thead>
+              <tbody>
+                {parameters.map((p) => {
+                  const row = rows[p.id] ?? { value: '', comments: '', attachment: '', attachmentName: '', verify: false };
+                  const flag = computeFlag(row.value, p.ref_min, p.ref_max, p.min_critical, p.max_critical);
+                  const isAbnormal = Boolean(flag);
+                  const v = Number(row.value);
+                  return (
+                    <tr key={p.id}>
+                      <td><strong>{p.name}</strong></td>
+                      <td>
+                        <input
+                          className="rem-result-input"
+                          value={row.value}
+                          onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], value: e.target.value } }))}
+                          placeholder="Result"
+                          aria-label={`Result ${p.name}`}
+                        />
+                        {printFormat === 'Range Chart' && Number.isFinite(v) && p.ref_min !== null && p.ref_max !== null && p.ref_max !== p.ref_min && (
+                          <span className="range-chart" title={`Range ${p.ref_min} – ${p.ref_max}`}>
+                            <span
+                              className="range-marker"
+                              style={{ left: `${Math.min(100, Math.max(0, ((v - (p.ref_min as number)) / ((p.ref_max as number) - (p.ref_min as number))) * 100))}%` }}
+                            />
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'center' }}>
+                        <span className={isAbnormal ? 'flag-out' : 'muted small'}>
+                          {isAbnormal ? flagLabel(flag) : '—'}
                         </span>
-                      )}
-                    </td>
-                    <td>{p.units ?? '—'}</td>
-                    <td>{rangeText(p.ref_min, p.ref_max, p.units)}</td>
-                    <td className={flag ? 'flag-out' : ''}>{flag ? flagLabel(flag) : 'NORMAL'}</td>
-                    <td>{rangeText(p.ref_min, p.ref_max, p.units)}</td>
-                    <td>{p.max_critical ?? '—'} / {p.min_critical ?? '—'}</td>
-                    <td><input value={row.comments} onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], comments: e.target.value } }))} placeholder="Comments" aria-label={`Comments ${p.name}`} /></td>
-                    <td>
-                      <label className="attach-label">
-                        <input type="file" accept="image/*" onChange={(e) => onAttach(p.id, e.target.files?.[0])} />
-                        {row.attachmentName || 'Choose file'}
-                      </label>
-                    </td>
-                    <td><input type="checkbox" checked={row.verify} onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], verify: e.target.checked } }))} aria-label={`Verify ${p.name}`} /></td>
+                      </td>
+                      <td>{rangeText(p.ref_min, p.ref_max, p.units)}</td>
+                      <td>{p.units ?? '—'}</td>
+                      <td>{p.max_critical ?? '—'} / {p.min_critical ?? '—'}</td>
+                      <td>
+                        <input
+                          className="rem-comment-input"
+                          value={row.comments}
+                          onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], comments: e.target.value } }))}
+                          placeholder="Comments"
+                          aria-label={`Comments ${p.name}`}
+                        />
+                      </td>
+                      <td>
+                        <label className="attach-label">
+                          <input type="file" accept="image/*" onChange={(e) => onAttach(p.id, e.target.files?.[0])} />
+                          {row.attachmentName || 'Attach'}
+                        </label>
+                      </td>
+                      <td style={{ textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={row.verify}
+                          onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], verify: e.target.checked } }))}
+                          aria-label={`Verify ${p.name}`}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <>
+              <table className="rem-table">
+                <thead>
+                  <tr>
+                    <th>PARAMETER</th>
+                    <th>CURRENT RESULT</th>
+                    <th>ABNORMAL</th>
+                    <th>NORMAL RANGE</th>
+                    <th>UNITS</th>
+                    <th>CRITICAL HIGH / LOW</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        ) : (
-          <div className="form-grid">
-            <label>Result<input value={single.value} onChange={(e) => setSingle((s) => ({ ...s, value: e.target.value }))} placeholder="Result" /></label>
-            <label>Units<input value={info.ref_units ?? '—'} readOnly /></label>
-            <label>Normal Range<input value={rangeText(info.ref_min, info.ref_max, info.ref_units)} readOnly /></label>
-            <label>Flag
-              <input value={flagLabel(computeFlag(single.value, info.ref_min, info.ref_max, info.min_critical, info.max_critical))} readOnly />
-            </label>
-            <label>Critical High / Low<input value={`${info.max_critical ?? '—'} / ${info.min_critical ?? '—'}`} readOnly /></label>
-            <label>Comments<input value={single.comments} onChange={(e) => setSingle((s) => ({ ...s, comments: e.target.value }))} placeholder="Comments" /></label>
-          </div>
-        )}
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>{info.test_name}</strong></td>
+                    <td>
+                      <input
+                        className="rem-result-input"
+                        value={single.value}
+                        onChange={(e) => setSingle((s) => ({ ...s, value: e.target.value }))}
+                        placeholder="Result"
+                        aria-label={`Result ${info.test_name}`}
+                      />
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {(() => {
+                        const fl = computeFlag(single.value, info.ref_min, info.ref_max, info.min_critical, info.max_critical);
+                        return <span className={fl ? 'flag-out' : 'muted small'}>{fl ? flagLabel(fl) : '—'}</span>;
+                      })()}
+                    </td>
+                    <td>{rangeText(info.ref_min, info.ref_max, info.ref_units)}</td>
+                    <td>{info.ref_units ?? '—'}</td>
+                    <td>{info.max_critical ?? '—'} / {info.min_critical ?? '—'}</td>
+                  </tr>
+                </tbody>
+              </table>
 
-        <p className="muted small">Test status: {info.status}</p>
-        <div className="form-actions">
-          <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn-primary" onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : 'Save Result'}</button>
+              <div className="rem-notes-box">
+                <label className="rem-notes-label" htmlFor="rem-notes-textarea">Comments / Notes / Remarks / Other Findings</label>
+                <textarea
+                  id="rem-notes-textarea"
+                  rows={3}
+                  value={single.comments}
+                  onChange={(e) => setSingle((s) => ({ ...s, comments: e.target.value }))}
+                  placeholder="Enter comments, notes, remarks, or other findings…"
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="rem-footer">
+          <span className="muted small">Test status: <strong>{info.status}</strong></span>
+          <div className="rem-footer-actions">
+            <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
+            <button type="button" className="psaved-show-slip-btn" onClick={() => void save()} disabled={busy}>
+              {busy ? 'Saving…' : 'Save Result'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

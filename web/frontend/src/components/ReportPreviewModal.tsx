@@ -8,9 +8,10 @@
 // Print, WhatsApp, Save PDF, Close — with the same agent behaviour as
 // the slip. Save PDF works with no agent running (server-side PDF).
 import { useEffect, useState } from 'react';
-import { ApiError, api, downloadFile, getActiveApiBase } from '../api';
-import { Barcode, flagLabel, fmtDateTime, rangeText, type ReportData } from '../clinical';
+import { ApiError, api, downloadFile } from '../api';
+import { type ReportData } from '../clinical';
 import { WhatsAppBox, printCase } from './AgentActions';
+import ReportSheet from './ReportSheet';
 
 export default function ReportPreviewModal({ caseId, onClose }: { caseId: string; onClose: () => void }) {
   const [data, setData] = useState<ReportData | null>(null);
@@ -75,83 +76,7 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
               <label className="checkbox-row"><input type="checkbox" checked={showStamps} onChange={(e) => setShowStamps(e.target.checked)} /> Show Stamps</label>
               <label className="checkbox-row"><input type="checkbox" checked disabled /> Show History</label>
             </div>
-            {data.lab.showHeader !== false && (
-              <div className="slip-header">
-                {data.lab.logoUrl && <img src={data.lab.logoUrl.startsWith('http') ? data.lab.logoUrl : `${getActiveApiBase()}${data.lab.logoUrl}`} alt="Lab logo" style={{ maxHeight: 60 }} />}
-                <h3>{data.lab.name}</h3>
-                {data.lab.slogan && <p className="muted">{data.lab.slogan}</p>}
-                {data.lab.showContactInfo !== false && (
-                  <p className="muted small">{[data.lab.address, data.lab.phone ? `Phone: ${data.lab.phone}` : '', data.lab.email].filter(Boolean).join(' | ')}</p>
-                )}
-              </div>
-            )}
-            <h4 className="slip-copy-label">PATIENT REPORT</h4>
-            <dl className="saved-grid">
-              <dt>Patient</dt><dd>{data.patient.fullName}</dd>
-              <dt>Case ID</dt><dd>{data.case.caseId}</dd>
-              <dt>MRN</dt><dd>{data.patient.mrn}</dd>
-              <dt>Age / Gender</dt><dd>{data.patient.age} {data.patient.ageUnit === 'Y' ? 'Y(s)' : data.patient.ageUnit} / {data.patient.gender}</dd>
-              <dt>Collection Point</dt><dd>{data.collectionPoint || '—'}</dd>
-              <dt>Panel</dt><dd>{data.panel || '—'}</dd>
-              <dt>Consultant</dt><dd>{data.consultant || '—'}</dd>
-              <dt>Date</dt><dd>{fmtDateTime(data.case.createdAt)}</dd>
-            </dl>
-            {data.tests.map((t) => (
-              <section key={t.id}>
-                <h3 className="report-test-heading">{t.name.toUpperCase()}</h3>
-                {t.department && <p className="muted small">{t.department}</p>}
-                <table className="table">
-                  <thead><tr><th>Parameter</th><th>Result</th><th>Units</th><th>Reference Range</th><th>Flag</th></tr></thead>
-                  <tbody>
-                    {t.parameters.map((p) => (
-                      <tr key={p.name}>
-                        <td>{p.name}</td>
-                        <td>{p.value ?? '—'}</td>
-                        <td>{p.units || '—'}</td>
-                        <td>{rangeText(p.refMin ?? null, p.refMax ?? null, p.units ?? null)}</td>
-                        <td className={p.flag ? 'flag-out' : ''}>{flagLabel(p.flag)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            ))}
-            {data.history && data.history.length > 0 && (
-              <div className="history-box">
-                <h4>History</h4>
-                {data.history.slice(0, 20).map((h) => (
-                  <p key={h.id} className="small">{fmtDateTime(h.enteredAt)} — {h.parameter}: {h.value}{h.flag ? ` (${flagLabel(h.flag)})` : ''}{h.enteredBy ? ` — ${h.enteredBy}` : ''}</p>
-                ))}
-              </div>
-            )}
-            {data.lab.showSignature !== false && data.signatures.length > 0 && (
-              <>
-                <h4>Signatures</h4>
-                <div className="signature-row">
-                  {data.signatures.map((s) => (
-                    <div key={s.id} className="signature-block">
-                      {s.signatureImageUrl && (
-                        <img src={s.signatureImageUrl.startsWith('http') ? s.signatureImageUrl : `${getActiveApiBase()}${s.signatureImageUrl}`} alt={`Signature of ${s.doctorName}`} style={{ maxHeight: 36, maxWidth: 120 }} />
-                      )}
-                      <strong>{s.doctorName}</strong>
-                      {s.qualifications && <div className="muted small">{s.qualifications}</div>}
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-            <p><strong>Pathologist: {data.pathologist.name ? `${data.pathologist.name} — ${data.pathologist.state}` : data.pathologist.state}</strong></p>
-            {showStamps && <p className="stamp">[ Report Verified ]</p>}
-            {data.lab.showFooter !== false && <p className="muted small">{data.footer}</p>}
-            <p className="small">Printed by: {data.printedBy} at {fmtDateTime(data.printedAt)}</p>
-            <p className="small" style={{ textAlign: 'right' }}>1/1</p>
-            <div className="slip-codes">
-              <div>
-                {data.qrDataUrl && <img src={data.qrDataUrl} alt="QR code — Track Online" width={90} height={90} />}
-                <p className="small">Track Online</p>
-              </div>
-              <Barcode value={data.case.caseId} />
-            </div>
+            <ReportSheet data={data} showStamps={showStamps} />
           </div>
         )}
         <div className="form-actions">

@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ApiError, api, downloadFile, getActiveApiBase } from '../api';
+import { ApiError, api, downloadFile } from '../api';
 import { useAuth } from '../auth';
-import { flagLabel, fmtDateTime, money, rangeText, type ReportData } from '../clinical';
+import { money, type ReportData } from '../clinical';
 import ReportPreviewModal from '../components/ReportPreviewModal';
+import ReportSheet from '../components/ReportSheet';
 
 interface PatientCase {
   case_id: string;
@@ -151,26 +152,7 @@ export default function PatientReport() {
 
         {/* Case 1: QR scan / ?case= lookup */}
         {!loading && caseParam && publicReport && (
-          <div className="report-preview" style={{ marginTop: 8 }}>
-            {publicReport.lab.showHeader !== false && (
-              <div className="slip-header">
-                {publicReport.lab.logoUrl && (
-                  <img
-                    src={publicReport.lab.logoUrl.startsWith('http') ? publicReport.lab.logoUrl : `${getActiveApiBase()}${publicReport.lab.logoUrl}`}
-                    alt="Lab logo"
-                    style={{ maxHeight: 60 }}
-                  />
-                )}
-                <h3>{publicReport.lab.name}</h3>
-                {publicReport.lab.slogan && <p className="muted">{publicReport.lab.slogan}</p>}
-                {publicReport.lab.showContactInfo !== false && (
-                  <p className="muted small">
-                    {[publicReport.lab.address, publicReport.lab.phone ? `Phone: ${publicReport.lab.phone}` : '', publicReport.lab.email].filter(Boolean).join(' | ')}
-                  </p>
-                )}
-              </div>
-            )}
-
+          <div style={{ marginTop: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
               <h4 className="slip-copy-label" style={{ margin: 0 }}>
                 ONLINE REPORT — CASE {publicReport.case.caseId}
@@ -192,17 +174,6 @@ export default function PatientReport() {
               </div>
             </div>
 
-            <dl className="saved-grid">
-              <dt>Patient</dt><dd>{publicReport.patient.fullName}</dd>
-              <dt>Case ID</dt><dd>{publicReport.case.caseId}</dd>
-              <dt>MRN</dt><dd>{publicReport.patient.mrn}</dd>
-              <dt>Age / Gender</dt><dd>{publicReport.patient.age} {publicReport.patient.ageUnit === 'Y' ? 'Y(s)' : publicReport.patient.ageUnit} / {publicReport.patient.gender}</dd>
-              <dt>Collection Point</dt><dd>{publicReport.collectionPoint || '—'}</dd>
-              <dt>Panel</dt><dd>{publicReport.panel || '—'}</dd>
-              <dt>Consultant</dt><dd>{publicReport.consultant || '—'}</dd>
-              <dt>Date</dt><dd>{fmtDateTime(publicReport.case.createdAt)}</dd>
-            </dl>
-
             {publicReport.printBlockedReason && (
               <p className="warning" style={{ marginTop: 12 }}>{publicReport.printBlockedReason}</p>
             )}
@@ -212,62 +183,7 @@ export default function PatientReport() {
                 This report is not ready yet (current status: <strong>{publicReport.case.status}</strong>). Please check back once test results are completed.
               </div>
             ) : (
-              <>
-                {publicReport.tests.map((t) => (
-                  <section key={t.id} style={{ marginTop: 16 }}>
-                    <h3 className="report-test-heading">{t.name.toUpperCase()}</h3>
-                    {t.department && <p className="muted small">{t.department}</p>}
-                    <div className="qs-table-scroll">
-                      <table className="table">
-                        <thead>
-                          <tr>
-                            <th>Parameter</th>
-                            <th>Result</th>
-                            <th>Units</th>
-                            <th>Reference Range</th>
-                            <th>Flag</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {t.parameters.map((p) => (
-                            <tr key={p.name}>
-                              <td>{p.name}</td>
-                              <td><strong>{p.value ?? '—'}</strong></td>
-                              <td>{p.units || '—'}</td>
-                              <td>{rangeText(p.refMin ?? null, p.refMax ?? null, p.units ?? null)}</td>
-                              <td className={p.flag ? 'flag-out' : ''}>{flagLabel(p.flag)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                ))}
-
-                {publicReport.signatures.length > 0 && (
-                  <div className="report-signatures" style={{ marginTop: 20 }}>
-                    {publicReport.signatures.map((s) => (
-                      <div key={s.id} className="signature-card">
-                        {s.signatureImageUrl && (
-                          <img
-                            src={s.signatureImageUrl.startsWith('http') ? s.signatureImageUrl : `${getActiveApiBase()}${s.signatureImageUrl}`}
-                            alt={s.doctorName}
-                            style={{ maxHeight: 45 }}
-                          />
-                        )}
-                        <strong>{s.doctorName}</strong>
-                        {s.qualifications && <span className="muted small">{s.qualifications}</span>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {publicReport.lab.showFooter !== false && (
-                  <p className="muted small" style={{ marginTop: 18, textAlign: 'center' }}>
-                    {publicReport.lab.printFooter || publicReport.footer}
-                  </p>
-                )}
-              </>
+              <ReportSheet data={publicReport} />
             )}
           </div>
         )}

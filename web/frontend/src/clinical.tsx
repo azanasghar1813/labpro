@@ -119,10 +119,11 @@ export interface SlipData {
     headerHeight?: number; footerHeight?: number; reportFont?: string; reportFontSize?: number;
     printFooter?: string | null; logoUrl?: string | null;
   };
-  case: { id: number; caseId: string; createdAt: string; dueAt?: string | null; status: string; total: number; discountPercent: number; discountAmount: number; discountReason?: string | null; net: number; paid: number; duePaid: number; balance: number; isPrinted: number; isVerified: number };
+  case: { id: number; caseId: string; createdAt: string; dueAt?: string | null; status: string; specimen?: string | null; total: number; discountPercent: number; discountAmount: number; discountReason?: string | null; net: number; paid: number; duePaid: number; balance: number; isPrinted: number; isVerified: number };
   patient: { mrn: string; fullName: string; phone?: string | null; whatsappNo?: string | null; age: number | null; ageUnit?: string | null; gender?: string | null; cnic?: string | null; email?: string | null; address?: string | null };
   collectionPoint?: string | null; panel?: string | null; consultant?: string | null;
   tests: SlipTest[];
+  printedBy?: string | null;
   reportUrl: string;
   qrDataUrl?: string;
   allowPrintWithBalance: boolean;
@@ -132,8 +133,8 @@ export interface ReportParameter { name: string; units?: string | null; refMin?:
 export interface ReportTest { id: number; testId: number; name: string; department?: string | null; pattern: string; status: string; parameters: ReportParameter[] }
 export interface ReportData {
   lab: SlipData['lab'];
-  case: { id: number; caseId: string; createdAt: string; dueAt?: string | null; status: string; total: number; net: number; paid: number; duePaid: number; balance: number };
-  patient: { mrn: string; fullName: string; phone?: string | null; age: number | null; ageUnit?: string | null; gender?: string | null };
+  case: { id: number; caseId: string; createdAt: string; dueAt?: string | null; status: string; specimen?: string | null; total: number; net: number; paid: number; duePaid: number; balance: number };
+  patient: { mrn: string; patientNumber?: string | null; fullName: string; phone?: string | null; age: number | null; ageUnit?: string | null; gender?: string | null; cnic?: string | null; address?: string | null };
   collectionPoint?: string | null; panel?: string | null; consultant?: string | null;
   tests: ReportTest[];
   signatures: { id: number; doctorName: string; qualifications?: string | null; position: string; signatureImageUrl?: string | null }[];

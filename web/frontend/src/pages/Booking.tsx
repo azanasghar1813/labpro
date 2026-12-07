@@ -12,6 +12,7 @@ import { Barcode, formatCnic, formatPkPhone, isValidCnic, isValidPkPhone, money 
 import { useLookups } from '../components/CaseFilters';
 import DateTimePicker from '../components/DateTimePicker';
 import SearchableSelect from '../components/SearchableSelect';
+import SlipPreviewModal from '../components/SlipPreviewModal';
 import TestPanelModal, { type CatalogTestItem } from '../components/TestPanelModal';
 
 const PAYMENT_MODES = ['Cash', 'Bank', 'JazzCash', 'Easypaisa', 'Bank Account', 'Card', 'Cheque', 'Online'];
@@ -42,14 +43,27 @@ function defaultDueAt(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-async function probeWhatsAppAgent(timeoutMs = 2000): Promise<boolean> {
+interface LocalAgentState {
+  installed: boolean;
+  configured?: boolean;
+  version?: string | null;
+}
+
+async function probeLocalAgent(url: string, timeoutMs = 2000): Promise<LocalAgentState> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch('http://127.0.0.1:3001/status', { signal: controller.signal });
-    return res.ok;
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return { installed: false };
+    let body: { configured?: boolean; version?: string } = {};
+    try { body = await res.json(); } catch { /* plain text */ }
+    return {
+      installed: true,
+      configured: body.configured !== undefined ? body.configured : true,
+      version: body.version || null,
+    };
   } catch {
-    return false;
+    return { installed: false };
   } finally {
     clearTimeout(timer);
   }
@@ -102,7 +116,12 @@ export default function Booking() {
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<SavedCase | null>(null);
-  const [whatsappAgent, setWhatsappAgent] = useState<boolean | null>(null);
+  const [savedQty, setSavedQty] = useState(1);
+  const [savedPrintLabCopy, setSavedPrintLabCopy] = useState(false);
+  const [savedWhatsapp, setSavedWhatsapp] = useState('');
+  const [slipCaseId, setSlipCaseId] = useState<string | null>(null);
+  const [printingAgent, setPrintingAgent] = useState<LocalAgentState | null>(null);
+  const [whatsappAgent, setWhatsappAgent] = useState<LocalAgentState | null>(null);
   const [lookupResults, setLookupResults] = useState<LookupPatient[] | null>(null);
   const [lookupKind, setLookupKind] = useState<'phone' | 'name' | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
@@ -312,8 +331,13 @@ export default function Booking() {
       if (!editCaseId) {
         const s = res as SavedCase;
         setSaved(s);
+        setSavedQty(1);
+        setSavedPrintLabCopy(!!s.printLabCopy);
+        setSavedWhatsapp(String(s.whatsappNo || '').replace(/^\+?92/, '').replace(/^0/, ''));
+        setPrintingAgent(null);
         setWhatsappAgent(null);
-        probeWhatsAppAgent().then(setWhatsappAgent);
+        probeLocalAgent('http://127.0.0.1:59160/status').then(setPrintingAgent);
+        probeLocalAgent('http://127.0.0.1:3001/status').then(setWhatsappAgent);
       } else {
         setSaved({
           caseId: (res as { caseId: string }).caseId, mrn: '', posId: '',
@@ -321,6 +345,13 @@ export default function Booking() {
           total: (res as SavedCase).total, discountAmount: (res as SavedCase).discountAmount,
           net: (res as SavedCase).net, paid: (res as SavedCase).paid, balance: (res as SavedCase).balance,
         });
+        setSavedQty(1);
+        setSavedPrintLabCopy(printLabCopy);
+        setSavedWhatsapp(whatsappNo.trim().replace(/^\+?92/, '').replace(/^0/, ''));
+        setPrintingAgent(null);
+        setWhatsappAgent(null);
+        probeLocalAgent('http://127.0.0.1:59160/status').then(setPrintingAgent);
+        probeLocalAgent('http://127.0.0.1:3001/status').then(setWhatsappAgent);
       }
     } catch (err) {
       setErrors([err instanceof ApiError ? err.message : 'Could not save the booking.']);
@@ -841,32 +872,155 @@ export default function Booking() {
       </form>
 
       {saved && (
-        <div className="modal-backdrop" role="dialog" aria-label="Patient Saved">
-          <div className="modal modal-wide">
-            <h2>Patient Saved</h2>
-            <dl className="saved-grid">
-              <dt>CASE ID</dt><dd>{saved.caseId}</dd>
-              {saved.mrn && (<><dt>MRN</dt><dd>{saved.mrn}</dd></>)}
-              {saved.posId && (<><dt>POS ID</dt><dd>{saved.posId}</dd></>)}
-              <dt>Qty</dt><dd>1</dd>
-              <dt>Print lab copy</dt><dd>{saved.printLabCopy ? 'Yes' : 'No'}</dd>
-              <dt>WhatsApp</dt><dd>{saved.whatsappNo}</dd>
-              <dt>Total Bill</dt><dd>{money(saved.total)}</dd>
-              <dt>Discount</dt><dd>{money(saved.discountAmount)}</dd>
-              <dt>Net Bill</dt><dd>{money(saved.net)}</dd>
-              <dt>Paid</dt><dd>{money(saved.paid)}</dd>
-              <dt>Balance</dt><dd>{money(saved.balance)}</dd>
-            </dl>
-            <Barcode value={saved.caseId} />
-            {whatsappAgent === false && (
-              <p className="warning">WhatsApp agent is not installed. <Link to="/home">How to install?</Link></p>
-            )}
-            {whatsappAgent === true && <p className="ok">WhatsApp agent detected — the slip can be sent on WhatsApp.</p>}
-            <div className="form-actions">
-              <button type="button" className="btn-primary" onClick={() => { setSaved(null); if (!editCaseId) clearForm(); }}>Close</button>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Patient Saved">
+          <div className="modal psaved-modal">
+            <div className="psaved-head">
+              <div>
+                <h2 className="psaved-title">Patient Saved</h2>
+                <p className="psaved-subtitle">Confirm the booking details before opening the slip.</p>
+              </div>
+              <button
+                type="button"
+                className="psaved-close"
+                aria-label="Close"
+                onClick={() => { setSaved(null); if (!editCaseId) clearForm(); }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="psaved-meta-row">
+              <div className="psaved-pill-box">
+                <span className="psaved-pill-label">CASE ID</span>
+                <strong className="psaved-pill-val">{saved.caseId}</strong>
+              </div>
+              {saved.mrn && (
+                <div className="psaved-pill-box">
+                  <span className="psaved-pill-label">MRN NUMBER</span>
+                  <strong className="psaved-pill-val">{saved.mrn}</strong>
+                </div>
+              )}
+              {saved.posId && (
+                <div className="psaved-pill-box">
+                  <span className="psaved-pill-label">POS ID</span>
+                  <strong className="psaved-pill-val">{saved.posId}</strong>
+                </div>
+              )}
+              <label className="checkbox-row psaved-labcopy">
+                <input
+                  type="checkbox"
+                  checked={savedPrintLabCopy}
+                  onChange={(e) => setSavedPrintLabCopy(e.target.checked)}
+                />
+                <span>Print lab copy of slip</span>
+              </label>
+            </div>
+
+            <div className="psaved-barcode-card">
+              <div className="psaved-barcode-wrap">
+                <Barcode value={saved.caseId} />
+              </div>
+              <div className="psaved-qty-wrap">
+                <span className="psaved-qty-label">Qty</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={savedQty}
+                  onChange={(e) => setSavedQty(Math.max(1, Number(e.target.value) || 1))}
+                  className="psaved-qty-input"
+                  aria-label="Slip print quantity"
+                />
+              </div>
+              <div className="psaved-agent-slot">
+                {printingAgent === null && (
+                  <span className="psaved-agent-pill is-checking">Checking agent…</span>
+                )}
+                {printingAgent?.installed && (
+                  <span className="psaved-agent-pill is-ok">
+                    <span className="psaved-live-dot" aria-hidden="true" />
+                    Printing agent working{printingAgent.version ? ` (v${printingAgent.version})` : ''}
+                  </span>
+                )}
+                {printingAgent && !printingAgent.installed && (
+                  <Link to="/home" className="psaved-agent-pill is-warn">
+                    <span aria-hidden="true">⚠</span> Install agent
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            <div className="psaved-wa-block">
+              <label className="psaved-wa-label" htmlFor="psaved-wa-input">Patient WhatsApp Number</label>
+              <div className="psaved-wa-row">
+                <div className="psaved-country-box">PAK</div>
+                <div className="psaved-prefix-box">+92</div>
+                <input
+                  id="psaved-wa-input"
+                  type="tel"
+                  inputMode="numeric"
+                  className="psaved-wa-input"
+                  value={savedWhatsapp}
+                  onChange={(e) => setSavedWhatsapp(e.target.value.replace(/[^\d-]/g, '').slice(0, 12))}
+                  placeholder="Enter patient's WhatsApp number"
+                />
+              </div>
+              <span className="psaved-wa-hint">PAKISTAN (+92)</span>
+            </div>
+
+            <div className="psaved-footer">
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => { setSaved(null); if (!editCaseId) clearForm(); }}
+              >
+                Cancel
+              </button>
+
+              <div className="psaved-footer-right">
+                {whatsappAgent === null && (
+                  <span className="psaved-agent-pill is-checking">Checking WhatsApp…</span>
+                )}
+                {whatsappAgent?.installed && whatsappAgent.configured !== false && (
+                  <span className="psaved-agent-pill is-ok">
+                    <span className="psaved-live-dot" aria-hidden="true" />
+                    WhatsApp agent working
+                  </span>
+                )}
+                {whatsappAgent?.installed && whatsappAgent.configured === false && (
+                  <Link to="/home" className="psaved-agent-pill is-warn">
+                    ⚠ WhatsApp not configured
+                  </Link>
+                )}
+                {whatsappAgent && !whatsappAgent.installed && (
+                  <span className="psaved-agent-pill is-warn">
+                    ⚠ WhatsApp agent is not installed <Link to="/home" className="psaved-install-link">How to install?</Link>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="psaved-show-slip-btn"
+                  onClick={() => setSlipCaseId(saved.caseId)}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2" /><line x1="7" y1="8" x2="17" y2="8" /><line x1="7" y1="12" x2="17" y2="12" /><line x1="7" y1="16" x2="13" y2="16" />
+                  </svg>
+                  Show Slip
+                </button>
+              </div>
             </div>
           </div>
         </div>
+      )}
+      {slipCaseId && (
+        <SlipPreviewModal
+          caseId={slipCaseId}
+          onClose={() => {
+            setSlipCaseId(null);
+            setSaved(null);
+            if (!editCaseId) clearForm();
+          }}
+        />
       )}
       {showTestPanel && (
         <TestPanelModal

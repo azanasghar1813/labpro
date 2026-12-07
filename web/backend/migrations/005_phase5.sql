@@ -143,14 +143,3 @@ ALTER TABLE cases ADD COLUMN IF NOT EXISTS collected_by BIGINT UNSIGNED NULL AFT
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS collected_at DATETIME NULL AFTER collected_by;
 ALTER TABLE cases ADD CONSTRAINT fk_case_collected_by
   FOREIGN KEY (collected_by) REFERENCES operators (id) ON DELETE SET NULL;
-
--- Seed one vendor + one inventory item so the Expenses/Inventory screens
--- are usable immediately (the original shipped an empty vendor list, which
--- is exactly why Add Expense could never save).
-INSERT INTO vendors (lab_id, name, contact, address)
-SELECT id, 'General Supplier', '0300-0000000', 'Main Bazaar'
-FROM labs WHERE NOT EXISTS (SELECT 1 FROM vendors WHERE lab_id = labs.id AND name = 'General Supplier');
-
-INSERT INTO inventory_items (lab_id, name, company, quantity, balance, low_stock_threshold, expire_date, last_received, status)
-SELECT id, 'Hepatitis Profile Kit', 'Demo Diagnostics', 80, 80, 10, DATE_ADD(CURDATE(), INTERVAL 180 DAY), CURDATE(), 'In Stock'
-FROM labs WHERE NOT EXISTS (SELECT 1 FROM inventory_items WHERE lab_id = labs.id AND name = 'Hepatitis Profile Kit');

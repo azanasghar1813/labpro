@@ -2,10 +2,11 @@
 // Export PDF / Print, live search, Show/Hide Columns menu, sortable blue-header
 // table, pagination, and right-hand FILTERS sidebar (Date Range, Collection Point,
 // color-coded Status pills: Pending / Verification / Ready / Printed, Cancel / Apply).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../api';
-import { EMPTY_FILTERS, fmtDateTime, filtersToQuery, type CaseRow, type Filters } from '../clinical';
+import { EMPTY_FILTERS, flagLabel, fmtDateTime, filtersToQuery, type CaseRow, type CaseTestRow, type Filters } from '../clinical';
 import { useLookups } from '../components/CaseFilters';
+import ResultEntryModal from '../components/ResultEntryModal';
 
 type ColKey =
   | 'caseMrn' | 'name' | 'phone' | 'testName' | 'bookingDate'
@@ -51,6 +52,13 @@ export default function WorkList() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
+  const [resultTestId, setResultTestId] = useState<number | null>(null);
+  const [auditTarget, setAuditTarget] = useState<{ caseRow: CaseRow; test: CaseTestRow } | null>(null);
+  const [auditHistory, setAuditHistory] = useState<{ id: number; parameter: string | null; result_value: string | null; flag: string; created_at: string; entered_by: string | null }[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+
   const reqSeq = useRef(0);
   const colsRef = useRef<HTMLDivElement | null>(null);
 
@@ -59,10 +67,35 @@ export default function WorkList() {
       if (colsRef.current && !colsRef.current.contains(e.target as Node)) {
         setShowCols(false);
       }
+      const el = e.target as HTMLElement | null;
+      if (!el?.closest('.wl-action-cell')) {
+        setOpenMenuKey(null);
+      }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
+
+  function toggleExpand(caseId: number) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(caseId)) next.delete(caseId);
+      else next.add(caseId);
+      return next;
+    });
+  }
+
+  function openAudit(caseRow: CaseRow, test: CaseTestRow) {
+    setOpenMenuKey(null);
+    setAuditTarget({ caseRow, test });
+    setAuditHistory([]);
+    setAuditLoading(true);
+    api
+      .get<{ history: { id: number; parameter: string | null; result_value: string | null; flag: string; created_at: string; entered_by: string | null }[] }>(`/case-tests/${test.id}/history`)
+      .then((d) => setAuditHistory(d.history || []))
+      .catch(() => setAuditHistory([]))
+      .finally(() => setAuditLoading(false));
+  }
 
   const load = useCallback(async (f: Filters) => {
     const seq = ++reqSeq.current;
@@ -213,6 +246,7 @@ export default function WorkList() {
             <table className="qs-table">
               <thead>
                 <tr>
+                  <th style={{ width: 38 }} aria-label="Expand" />
                   {activeCols.map((col) => (
                     <th key={col.key}>
                       {col.sortable ? (
@@ -231,12 +265,13 @@ export default function WorkList() {
                       )}
                     </th>
                   ))}
+                  <th style={{ textAlign: 'center', width: 70 }}>ACTION</th>
                 </tr>
               </thead>
               <tbody>
                 {paged.length === 0 ? (
                   <tr>
-                    <td colSpan={Math.max(1, activeCols.length)} className="qs-empty">
+                    <td colSpan={Math.max(1, activeCols.length + 2)} className="qs-empty">
                       <div className="qs-empty-inner">
                         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
@@ -254,29 +289,147 @@ export default function WorkList() {
                       : st === 'Verification'
                         ? 'pill-info'
                         : 'pill-warn';
+                    const isOpen = expanded.has(c.id);
+                    const caseMenuKey = `case-${c.id}`;
+                    const primaryTest = c.tests.find((t) => t.status === 'PENDING') ?? c.tests[0];
                     return (
-                      <tr key={c.id}>
-                        {visibleCols.caseMrn && (
+                      <Fragment key={c.id}>
+                        <tr>
                           <td>
-                            <strong>{c.case_id}</strong>
-                            <div className="muted small">MRN {c.mrn}</div>
+                            <button
+                              type="button"
+                              className="wl-expand-btn"
+                              onClick={() => toggleExpand(c.id)}
+                              aria-expanded={isOpen}
+                              aria-label={isOpen ? 'Collapse tests' : 'Expand tests'}
+                              title={isOpen ? 'Hide tests' : 'Show test details'}
+                            >
+                              {isOpen ? '▾' : '▸'}
+                            </button>
                           </td>
-                        )}
-                        {visibleCols.name && <td><strong>{c.full_name}</strong></td>}
-                        {visibleCols.phone && <td>{c.phone ?? '—'}</td>}
-                        {visibleCols.testName && (
-                          <td style={{ whiteSpace: 'normal', minWidth: 180 }}>
-                            {c.tests.map((t) => t.test_name).join(', ')}
+                          {visibleCols.caseMrn && (
+                            <td>
+                              <strong>{c.case_id}</strong>
+                              <div className="muted small">MRN {c.mrn}</div>
+                            </td>
+                          )}
+                          {visibleCols.name && (
+                            <td>
+                              <button type="button" className="wl-patient-link" onClick={() => toggleExpand(c.id)}>
+                                <strong>{c.full_name}</strong>
+                              </button>
+                            </td>
+                          )}
+                          {visibleCols.phone && <td>{c.phone ?? '—'}</td>}
+                          {visibleCols.testName && (
+                            <td style={{ whiteSpace: 'normal', minWidth: 180 }}>
+                              <button type="button" className="wl-tests-summary" onClick={() => toggleExpand(c.id)}>
+                                <span className="bk-code-pill">{c.tests.length} {c.tests.length === 1 ? 'Test' : 'Tests'}</span>
+                                <span>{c.tests.map((t) => t.test_name).join(', ')}</span>
+                              </button>
+                            </td>
+                          )}
+                          {visibleCols.bookingDate && <td>{fmtDateTime(c.created_at)}</td>}
+                          {visibleCols.collectionPoint && <td>{c.collection_point ?? '—'}</td>}
+                          {visibleCols.panel && <td>{c.panel ?? '—'}</td>}
+                          {visibleCols.consultant && <td>{c.consultant ?? '—'}</td>}
+                          {visibleCols.status && (
+                            <td><span className={`status-pill ${pillClass}`}>{st}</span></td>
+                          )}
+                          <td className="wl-action-cell" style={{ textAlign: 'center', position: 'relative' }}>
+                            <button
+                              type="button"
+                              className="wl-dots-btn"
+                              onClick={() => setOpenMenuKey((k) => (k === caseMenuKey ? null : caseMenuKey))}
+                              aria-label="Actions"
+                            >
+                              ⋮
+                            </button>
+                            {openMenuKey === caseMenuKey && primaryTest && (
+                              <div className="wl-action-menu">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuKey(null);
+                                    if (c.tests.length > 1) toggleExpand(c.id);
+                                    else setResultTestId(primaryTest.id);
+                                  }}
+                                >
+                                  <span>⊕</span> {c.tests.length > 1 ? 'View / Add Results' : 'Add Result'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openAudit(c, primaryTest)}
+                                >
+                                  <span>🛡</span> Audit
+                                </button>
+                              </div>
+                            )}
                           </td>
+                        </tr>
+                        {isOpen && (
+                          <tr className="expanded-row">
+                            <td colSpan={activeCols.length + 2} style={{ padding: '8px 14px 12px 44px' }}>
+                              <table className="table wl-subtable" style={{ marginTop: 0 }}>
+                                <thead>
+                                  <tr>
+                                    <th>Test Name</th>
+                                    <th>Collected</th>
+                                    <th>Urgent</th>
+                                    <th>Status</th>
+                                    <th style={{ textAlign: 'center', width: 90 }}>Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {c.tests.map((t) => {
+                                    const tMenuKey = `test-${t.id}`;
+                                    const tPill = t.status === 'READY' || t.status === 'VERIFIED' || t.status === 'PRINTED'
+                                      ? 'pill-ok'
+                                      : 'pill-warn';
+                                    return (
+                                      <tr key={t.id}>
+                                        <td><strong>{t.test_name}</strong></td>
+                                        <td>{t.is_collected ? 'Yes' : 'No'}</td>
+                                        <td>{t.is_urgent ? 'Yes' : 'No'}</td>
+                                        <td><span className={`status-pill ${tPill}`}>{t.status}</span></td>
+                                        <td className="wl-action-cell" style={{ textAlign: 'center', position: 'relative' }}>
+                                          <button
+                                            type="button"
+                                            className="wl-dots-btn"
+                                            onClick={() => setOpenMenuKey((k) => (k === tMenuKey ? null : tMenuKey))}
+                                            aria-label={`Actions for ${t.test_name}`}
+                                          >
+                                            ⋮
+                                          </button>
+                                          {openMenuKey === tMenuKey && (
+                                            <div className="wl-action-menu">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setOpenMenuKey(null);
+                                                  setResultTestId(t.id);
+                                                }}
+                                              >
+                                                <span>⊕</span> Add Result
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => openAudit(c, t)}
+                                              >
+                                                <span>🛡</span> Audit
+                                              </button>
+                                            </div>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </td>
+                          </tr>
                         )}
-                        {visibleCols.bookingDate && <td>{fmtDateTime(c.created_at)}</td>}
-                        {visibleCols.collectionPoint && <td>{c.collection_point ?? '—'}</td>}
-                        {visibleCols.panel && <td>{c.panel ?? '—'}</td>}
-                        {visibleCols.consultant && <td>{c.consultant ?? '—'}</td>}
-                        {visibleCols.status && (
-                          <td><span className={`status-pill ${pillClass}`}>{st}</span></td>
-                        )}
-                      </tr>
+                      </Fragment>
                     );
                   })
                 )}
@@ -415,6 +568,104 @@ export default function WorkList() {
           </button>
         </div>
       </aside>
+
+      {resultTestId !== null && (
+        <ResultEntryModal
+          caseTestId={resultTestId}
+          lookups={lookups}
+          onClose={() => setResultTestId(null)}
+          onSaved={() => {
+            setResultTestId(null);
+            void load(filters);
+          }}
+        />
+      )}
+
+      {auditTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Laboratory Sample Tracking"
+          onClick={(e) => { if (e.target === e.currentTarget) setAuditTarget(null); }}
+        >
+          <div className="modal audit-track-modal">
+            <div className="audit-track-head">
+              <div className="audit-track-top">
+                <div>
+                  <div className="audit-track-kicker">LABORATORY SAMPLE TRACKING</div>
+                  <h2 className="audit-track-title">
+                    {auditTarget.test.test_name} • {auditTarget.caseRow.case_id}
+                  </h2>
+                </div>
+                <div className="audit-track-head-right">
+                  <span className="audit-track-status-pill">
+                    <span className="psaved-live-dot" aria-hidden="true" />
+                    {auditTarget.test.status === 'PENDING' ? 'TEST CREATED' : auditTarget.test.status}
+                  </span>
+                  <button type="button" className="audit-track-close" onClick={() => setAuditTarget(null)} aria-label="Close">✕</button>
+                </div>
+              </div>
+              <div className="audit-track-meta">
+                <div>
+                  <span>PATIENT</span>
+                  <strong>{auditTarget.caseRow.full_name}</strong>
+                </div>
+                <div>
+                  <span>TEST</span>
+                  <strong>{auditTarget.test.test_name}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="audit-track-body">
+              <div className="audit-timeline-item">
+                <div className="audit-timeline-icon">⊕</div>
+                <div className="audit-timeline-card">
+                  <div className="audit-card-head">
+                    <strong>Test Created</strong>
+                    <span className="audit-lab-badge">● LAB</span>
+                  </div>
+                  <div className="audit-card-meta">
+                    <div>
+                      <span>TEST CREATED AT</span>
+                      <strong>{fmtDateTime(auditTarget.caseRow.created_at)}</strong>
+                    </div>
+                    <div>
+                      <span>COLLECTION POINT</span>
+                      <strong>{auditTarget.caseRow.collection_point || 'LAB'}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {auditLoading && <p className="muted small" style={{ paddingLeft: 46 }}>Loading tracking history…</p>}
+
+              {auditHistory.map((h) => (
+                <div key={h.id} className="audit-timeline-item">
+                  <div className="audit-timeline-icon is-done">✓</div>
+                  <div className="audit-timeline-card">
+                    <div className="audit-card-head">
+                      <strong>Result Saved{h.parameter ? ` — ${h.parameter}` : ''}: {h.result_value ?? '—'}</strong>
+                      <span className="audit-lab-badge">{flagLabel(h.flag)}</span>
+                    </div>
+                    <div className="audit-card-meta">
+                      <div>
+                        <span>ENTERED AT</span>
+                        <strong>{new Date(h.created_at).toLocaleString()}</strong>
+                      </div>
+                      <div>
+                        <span>ENTERED BY</span>
+                        <strong>{h.entered_by || 'Operator'}</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
