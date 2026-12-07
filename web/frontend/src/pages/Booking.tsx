@@ -8,8 +8,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
-import { Barcode, money } from '../clinical';
+import { Barcode, formatCnic, formatPkPhone, isValidCnic, isValidPkPhone, money } from '../clinical';
 import { useLookups } from '../components/CaseFilters';
+import DateTimePicker from '../components/DateTimePicker';
 
 const PAYMENT_MODES = ['Cash', 'Bank', 'JazzCash', 'Easypaisa', 'Bank Account', 'Card', 'Cheque', 'Online'];
 
@@ -131,7 +132,7 @@ export default function Booking() {
         ward: string; tests: { test_id: number; test_name: string; charges: number; is_urgent: number }[];
       }>(`/cases/${encodeURIComponent(editCaseId)}`)
       .then((c) => {
-        setPatientName(c.full_name); setPhone(c.phone || ''); setWhatsappNo(c.whatsapp_no || '');
+        setPatientName(c.full_name); setPhone(formatPkPhone(c.phone || '')); setWhatsappNo(formatPkPhone(c.whatsapp_no || ''));
         setAge(String(c.age ?? '')); setAgeUnit(c.age_unit || 'Y'); setGender(c.gender || 'Male');
         setCollectionPointId(String(c.collection_point_id || '')); setPanelId(String(c.panel_id || ''));
         setConsultantId(String(c.consultant_id || ''));
@@ -147,7 +148,7 @@ export default function Booking() {
         setDiscountPercent(editPct);
         setDiscountAmount(c.discount_amount !== undefined ? Number(c.discount_amount) : Math.round(((editTotal * editPct) / 100) * 100) / 100);
         setPaid(Number(c.paid || 0)); setDiscountReason(c.discount_reason || '');
-        setCnic(c.cnic || ''); setEmail(c.email || ''); setAddress(c.address || '');
+        setCnic(formatCnic(c.cnic || '')); setEmail(c.email || ''); setAddress(c.address || '');
         setRefBy(c.ref_by || ''); setHomeSample(c.home_sample_collection === 1);
         setHomeSampleAddress(c.home_sample_address || ''); setRemarks(c.remarks || '');
         setSendSlip(c.send_slip_on_whatsapp === 1); setPrintLabCopy(c.print_lab_copy === 1);
@@ -186,9 +187,9 @@ export default function Booking() {
   }
 
   function fillFromPatient(p: LookupPatient) {
-    setPatientName(p.full_name); setPhone(p.phone || ''); setWhatsappNo(p.whatsapp_no || '');
+    setPatientName(p.full_name); setPhone(formatPkPhone(p.phone || '')); setWhatsappNo(formatPkPhone(p.whatsapp_no || ''));
     setAge(p.age !== null ? String(p.age) : ''); setAgeUnit(p.age_unit || 'Y'); setGender(p.gender || 'Male');
-    setCnic(p.cnic || ''); setEmail(p.email || ''); setAddress(p.address || '');
+    setCnic(formatCnic(p.cnic || '')); setEmail(p.email || ''); setAddress(p.address || '');
     setPassport(p.passport || ''); setFlight(p.flight || ''); setWard(p.ward || 'OUTDOOR');
     setLookupResults(null);
   }
@@ -243,8 +244,9 @@ export default function Booking() {
     setErrors([]); setToast('');
     const errs: string[] = [];
     if (!patientName.trim()) errs.push('Patient Name is required.');
-    if (!/^(\+92|0)3\d{2}[-\s]?\d{7}$/.test(phone.trim())) errs.push('A valid Phone number is required (e.g. 0300-0000001).');
-    if (whatsappNo.trim() && !/^(\+92|0)3\d{2}[-\s]?\d{7}$/.test(whatsappNo.trim())) errs.push('WhatsApp No. is not a valid phone number.');
+    if (!isValidPkPhone(phone)) errs.push('A valid Phone number is required (0300-0000000).');
+    if (whatsappNo.trim() && !isValidPkPhone(whatsappNo)) errs.push('WhatsApp No. must be in 0300-0000000 format.');
+    if (cnic.trim() && !isValidCnic(cnic)) errs.push('CNIC must be in 32203-1234567-8 format.');
     if (!age || Number(age) <= 0) errs.push('Age is required and must be greater than 0.');
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.push('Email is not valid.');
     if (selected.length === 0) errs.push('Select at least one test.');
@@ -329,14 +331,14 @@ export default function Booking() {
                 <span>Booking Date &amp; Time <em className="req">*</em></span>
                 <input className="bk-readonly" value={new Date().toLocaleString()} readOnly />
               </label>
-              <label className="bk-field">
+              <div className="bk-field">
                 <span>Due Date &amp; Time <em className="req">*</em></span>
-                <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} required />
-              </label>
+                <DateTimePicker value={dueAt} onChange={setDueAt} required />
+              </div>
               <label className="bk-field">
                 <span>Phone <em className="req">*</em></span>
                 <span className="bk-input-icon-wrap">
-                  <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xxxxxxxxx" required />
+                  <input type="tel" inputMode="numeric" value={phone} onChange={(e) => setPhone(formatPkPhone(e.target.value))} placeholder="0300-0000000" maxLength={12} required />
                   <button type="button" className="bk-inline-icon-btn" onClick={() => runLookup('phone')} title="Search returning patient by phone" aria-label="Search by phone">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
                   </button>
@@ -345,7 +347,7 @@ export default function Booking() {
               <label className="bk-field">
                 <span>WhatsApp</span>
                 <span className="bk-input-icon-wrap">
-                  <input value={whatsappNo} onChange={(e) => setWhatsappNo(e.target.value)} placeholder="03xxxxxxxxx" />
+                  <input type="tel" inputMode="numeric" value={whatsappNo} onChange={(e) => setWhatsappNo(formatPkPhone(e.target.value))} placeholder="0300-0000000" maxLength={12} />
                   <span className="bk-inline-icon-static" aria-hidden="true">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" /></svg>
                   </span>
@@ -397,7 +399,7 @@ export default function Booking() {
               </label>
               <label className="bk-field">
                 <span>CNIC</span>
-                <input value={cnic} onChange={(e) => setCnic(e.target.value)} placeholder="xxxxx-xxxxxxx-x" />
+                <input inputMode="numeric" value={cnic} onChange={(e) => setCnic(formatCnic(e.target.value))} placeholder="32203-1234567-8" maxLength={15} />
               </label>
               <label className="bk-field">
                 <span>Consultant <em className="req">*</em></span>

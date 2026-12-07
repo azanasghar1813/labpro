@@ -73,7 +73,7 @@ export default function CaseFilters({ filters, onChange, onRefresh, variant = 'f
           {variant === 'full' && (
             <>
               <label>Patient Name<input value={filters.name} onChange={(e) => set({ name: e.target.value })} placeholder="Patient Name" /></label>
-              <label>Phone<input value={filters.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="Phone" /></label>
+              <label>Phone<input value={filters.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="0300-0000000" /></label>
               <label>Case ID<input value={filters.caseId} onChange={(e) => set({ caseId: e.target.value })} placeholder="Case ID" /></label>
             </>
           )}

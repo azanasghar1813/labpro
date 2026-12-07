@@ -6,6 +6,7 @@
 // {paid} {balance} {report_link} placeholders.
 import { useEffect, useState } from 'react';
 import { ApiError, api, getActiveApiBase, uploadFile } from '../api';
+import { formatPkPhone } from '../clinical';
 import {
   DEFAULT_TEXT_SCALE, DEFAULT_UI_SCALE, MAX_TEXT_SCALE, MAX_UI_SCALE,
   MIN_TEXT_SCALE, MIN_UI_SCALE, autoAdjustDisplay, getTextScale, getUiScale,
@@ -143,7 +144,7 @@ export default function LabSetting() {
               <input value={form.email || ''} onChange={(e) => setF({ email: e.target.value })} />
             </label>
             <label>Phone
-              <input value={form.phone || ''} onChange={(e) => setF({ phone: e.target.value })} />
+              <input type="tel" inputMode="numeric" value={form.phone || ''} onChange={(e) => setF({ phone: formatPkPhone(e.target.value) })} placeholder="0300-0000000" maxLength={12} />
             </label>
             <label>Website
               <input value={form.website || ''} onChange={(e) => setF({ website: e.target.value })} />

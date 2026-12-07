@@ -2,6 +2,7 @@
 // Active flag per point.
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../api';
+import { formatPkPhone } from '../clinical';
 import { Modal, PageMessages } from './admin-common';
 
 interface CollectionPoint { id: number; name: string; contact?: string | null; address?: string | null; isActive: boolean }
@@ -102,7 +103,7 @@ export default function CollectionPoints() {
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Collection Point Name" />
           </label>
           <label>Contact
-            <input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="0300-0000000" />
+            <input type="tel" inputMode="numeric" value={contact} onChange={(e) => setContact(formatPkPhone(e.target.value))} placeholder="0300-0000000" maxLength={12} />
           </label>
           <label>Address
             <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" />

@@ -168,3 +168,31 @@ export function Barcode({ value }: { value: string }) {
     </div>
   );
 }
+
+/** Auto-formats Pakistani mobile numbers as 0300-0000000 while typing or pasting. */
+export function formatPkPhone(raw: string): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('92') && digits.length >= 12) {
+    digits = `0${digits.slice(2)}`;
+  }
+  digits = digits.slice(0, 11);
+  if (digits.length > 4) return `${digits.slice(0, 4)}-${digits.slice(4)}`;
+  return digits;
+}
+
+/** Auto-formats Pakistani CNIC numbers as 32203-1234567-8 while typing or pasting. */
+export function formatCnic(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 13);
+  if (digits.length > 12) return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
+  if (digits.length > 5) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  return digits;
+}
+
+export function isValidPkPhone(v: string): boolean {
+  return /^03\d{2}-\d{7}$/.test(v.trim());
+}
+
+export function isValidCnic(v: string): boolean {
+  return /^\d{5}-\d{7}-\d$/.test(v.trim());
+}
+

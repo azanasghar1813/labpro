@@ -4,6 +4,7 @@
 // Add/Edit/Delete modals.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../api';
+import { formatPkPhone } from '../clinical';
 import { Modal, PageMessages } from './admin-common';
 
 interface Consultant {
@@ -364,7 +365,7 @@ export default function Consultants() {
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Consultant Name" />
           </label>
           <label>Mobile Number
-            <input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="03XX-XXXXXXX" />
+            <input type="tel" inputMode="numeric" value={mobile} onChange={(e) => setMobile(formatPkPhone(e.target.value))} placeholder="0300-0000000" maxLength={12} />
           </label>
           <label>Address
             <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" />

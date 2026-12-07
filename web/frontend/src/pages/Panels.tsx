@@ -3,6 +3,7 @@
 // for new bookings.
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../api';
+import { formatPkPhone } from '../clinical';
 import { Modal, PageMessages } from './admin-common';
 
 interface Panel {
@@ -129,7 +130,7 @@ export default function Panels() {
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Panel Name" />
             </label>
             <label>Contact
-              <input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contact" />
+              <input type="tel" inputMode="numeric" value={contact} onChange={(e) => setContact(formatPkPhone(e.target.value))} placeholder="0300-0000000" maxLength={12} />
             </label>
             <label>Address
               <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" />

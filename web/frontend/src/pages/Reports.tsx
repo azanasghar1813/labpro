@@ -723,7 +723,7 @@ export default function Reports() {
 
             <label className="field">
               <span>Phone</span>
-              <input value={draft.phone} onChange={(e) => setDraftField({ phone: e.target.value })} placeholder="Phone" />
+              <input value={draft.phone} onChange={(e) => setDraftField({ phone: e.target.value })} placeholder="0300-0000000" />
             </label>
 
             <label className="checkbox-row" style={{ marginTop: '0.25rem' }}>

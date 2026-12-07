@@ -4463,3 +4463,392 @@ html[data-theme="dark"] .ok-toast-icon {
 html[data-theme="dark"] .ok-toast-msg {
   color: #6ee7b7;
 }
+
+/* ---- Premium DateTimePicker ---- */
+.dtp-root {
+  position: relative;
+  width: 100%;
+}
+.dtp-hidden-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
+}
+.dtp-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+.dtp-trigger:hover {
+  border-color: #94a3b8;
+}
+.dtp-trigger.is-open,
+.dtp-trigger:focus-visible {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.dtp-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dtp-trigger-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+.dtp-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 120;
+  width: 448px;
+  max-width: calc(100vw - 24px);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 16px;
+  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 4px 12px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+  animation: dtp-pop-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes dtp-pop-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.dtp-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border-bottom: 1px solid #e2e8f0;
+  flex-wrap: wrap;
+}
+.dtp-preset-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.dtp-preset-pill:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.dtp-body {
+  display: grid;
+  grid-template-columns: 1fr 168px;
+}
+.dtp-cal {
+  padding: 12px 14px;
+  border-right: 1px solid #e2e8f0;
+}
+.dtp-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.dtp-month-label {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.dtp-month-label span {
+  color: #64748b;
+  font-weight: 600;
+}
+.dtp-nav-btns {
+  display: flex;
+  gap: 4px;
+}
+.dtp-nav-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.dtp-nav-btn:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.dtp-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+.dtp-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.dtp-day {
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #1e293b;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.dtp-day:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.dtp-day.is-out {
+  color: #94a3b8;
+  font-weight: 400;
+}
+.dtp-day.is-today:not(.is-selected) {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.dtp-day.is-selected {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.32);
+}
+
+.dtp-time {
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #fafcff;
+}
+.dtp-time-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.dtp-time-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr 44px;
+  gap: 5px;
+  height: 204px;
+}
+.dtp-time-col {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+.dtp-time-cell {
+  padding: 5px 0;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.dtp-time-cell:hover {
+  background: #e2e8f0;
+}
+.dtp-time-cell.is-selected {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+}
+
+.dtp-ampm-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dtp-ampm-btn {
+  padding: 8px 0;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.dtp-ampm-btn:hover {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.dtp-ampm-btn.is-selected {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.dtp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+.dtp-foot-link {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.dtp-foot-link:hover {
+  background: #eff6ff;
+}
+.dtp-done-btn {
+  padding: 6px 16px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+}
+.dtp-done-btn:hover {
+  filter: brightness(1.06);
+}
+
+@media (max-width: 520px) {
+  .dtp-popover {
+    width: 310px;
+  }
+  .dtp-body {
+    grid-template-columns: 1fr;
+  }
+  .dtp-cal {
+    border-right: none;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .dtp-time-cols {
+    height: 150px;
+  }
+}
+
+html[data-theme="dark"] .dtp-trigger {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .dtp-trigger:hover {
+  border-color: #475569;
+}
+html[data-theme="dark"] .dtp-trigger-icon {
+  color: #60a5fa;
+}
+html[data-theme="dark"] .dtp-popover {
+  background: #111827;
+  border-color: #1e293b;
+  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
+}
+html[data-theme="dark"] .dtp-presets,
+html[data-theme="dark"] .dtp-footer {
+  background: #0f172a;
+  border-color: #1e293b;
+}
+html[data-theme="dark"] .dtp-preset-pill,
+html[data-theme="dark"] .dtp-nav-btn,
+html[data-theme="dark"] .dtp-ampm-btn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .dtp-preset-pill:hover,
+html[data-theme="dark"] .dtp-nav-btn:hover {
+  background: #1d4ed8;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+html[data-theme="dark"] .dtp-cal {
+  border-color: #1e293b;
+}
+html[data-theme="dark"] .dtp-month-label {
+  color: #f8fafc;
+}
+html[data-theme="dark"] .dtp-day {
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .dtp-day.is-out {
+  color: #475569;
+}
+html[data-theme="dark"] .dtp-day:hover {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+}
+html[data-theme="dark"] .dtp-time {
+  background: #0b1120;
+}
+html[data-theme="dark"] .dtp-time-badge {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+}
+html[data-theme="dark"] .dtp-time-cell {
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .dtp-time-cell:hover {
+  background: #1e293b;
+}
+html[data-theme="dark"] .dtp-ampm-btn.is-selected {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}

@@ -3,6 +3,7 @@
 // matrix. Passwords are never displayed and never returned by the API.
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../api';
+import { formatPkPhone } from '../clinical';
 import { Modal, PageMessages } from './admin-common';
 
 export const PERMISSIONS = [
@@ -173,7 +174,7 @@ export default function Operators() {
               <input value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder="Designation" />
             </label>
             <label>Contact
-              <input value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} placeholder="03XX-XXXXXXX" />
+              <input type="tel" inputMode="numeric" value={form.contact} onChange={(e) => setForm({ ...form, contact: formatPkPhone(e.target.value) })} placeholder="0300-0000000" maxLength={12} />
             </label>
             <label>Role
               <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
