@@ -5729,6 +5729,14 @@ html[data-theme="dark"] .slip-paper-scroll {
   cursor: pointer;
 }
 .wl-dots-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+.vf-layout.is-no-filters {
+  grid-template-columns: 1fr !important;
+}
+.wl-action-menu-portal {
+  position: fixed !important;
+  right: auto !important;
+  z-index: 9999 !important;
+}
 .wl-action-menu {
   position: absolute;
   right: 14px;
@@ -6275,6 +6283,87 @@ html[data-theme="dark"] .rem-notes-label { color: #e2e8f0; }
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- ResultEntryModal Inline Flag Pills, Clear Button & Abnormal Checkbox ---- */
+.rem-result-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rem-result-cell .rem-result-input {
+  flex: 1;
+  min-width: 90px;
+}
+.rem-clear-btn {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rem-clear-btn:hover {
+  background: #fee2e2;
+  border-color: #f87171;
+}
+.rem-flag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+.rem-flag-pill.is-crit {
+  background: #dc2626;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+.rem-abnormal-chk {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+  cursor: default;
+}
+.rem-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #fca5a5;
+  background: #ffffff;
+  color: #dc2626;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rem-delete-btn:hover {
+  background: #fef2f2;
+}
+html[data-theme="dark"] .rem-clear-btn,
+html[data-theme="dark"] .rem-flag-pill {
+  background: rgba(220, 38, 38, 0.18);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fca5a5;
+}
+html[data-theme="dark"] .rem-delete-btn {
+  background: #0f172a;
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #f87171;
+}
+
 
 
 

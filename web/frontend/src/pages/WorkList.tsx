@@ -3,6 +3,7 @@
 // table, pagination, and right-hand FILTERS sidebar (Date Range, Collection Point,
 // color-coded Status pills: Pending / Verification / Ready / Printed, Cancel / Apply).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiError, api } from '../api';
 import { EMPTY_FILTERS, flagLabel, fmtDateTime, filtersToQuery, type CaseRow, type CaseTestRow, type Filters } from '../clinical';
 import { useLookups } from '../components/CaseFilters';
@@ -52,8 +53,16 @@ export default function WorkList() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
+  const [showFilters, setShowFilters] = useState(false);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<{
+    key: string;
+    top: number;
+    left: number;
+    caseRow: CaseRow;
+    test: CaseTestRow;
+    isCaseRow: boolean;
+  } | null>(null);
   const [resultTestId, setResultTestId] = useState<number | null>(null);
   const [auditTarget, setAuditTarget] = useState<{ caseRow: CaseRow; test: CaseTestRow } | null>(null);
   const [auditHistory, setAuditHistory] = useState<{ id: number; parameter: string | null; result_value: string | null; flag: string; created_at: string; entered_by: string | null }[]>([]);
@@ -68,13 +77,41 @@ export default function WorkList() {
         setShowCols(false);
       }
       const el = e.target as HTMLElement | null;
-      if (!el?.closest('.wl-action-cell')) {
-        setOpenMenuKey(null);
+      if (!el?.closest('.wl-action-cell') && !el?.closest('.wl-action-menu')) {
+        setOpenMenu(null);
       }
     };
+    const onScrollOrResize = () => setOpenMenu(null);
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
   }, []);
+
+  function toggleActionMenu(
+    e: React.MouseEvent<HTMLButtonElement>,
+    key: string,
+    caseRow: CaseRow,
+    test: CaseTestRow,
+    isCaseRow: boolean,
+  ) {
+    if (openMenu?.key === key) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuW = 180;
+    const menuH = 92;
+    const spaceBelow = window.innerHeight - rect.bottom - 10;
+    const openUp = spaceBelow < menuH && rect.top > menuH;
+    const top = openUp ? Math.max(10, rect.top - menuH - 4) : Math.min(window.innerHeight - menuH - 10, rect.bottom + 4);
+    const left = Math.max(10, Math.min(rect.right - menuW, window.innerWidth - menuW - 10));
+    setOpenMenu({ key, top, left, caseRow, test, isCaseRow });
+  }
 
   function toggleExpand(caseId: number) {
     setExpanded((prev) => {
@@ -86,7 +123,7 @@ export default function WorkList() {
   }
 
   function openAudit(caseRow: CaseRow, test: CaseTestRow) {
-    setOpenMenuKey(null);
+    setOpenMenu(null);
     setAuditTarget({ caseRow, test });
     setAuditHistory([]);
     setAuditLoading(true);
@@ -175,7 +212,7 @@ export default function WorkList() {
   const activeCols = COLUMN_DEFS.filter((c) => visibleCols[c.key]);
 
   return (
-    <div className="vf-layout">
+    <div className={`vf-layout ${showFilters ? '' : 'is-no-filters'}`}>
       <div className="sr-card">
         <div className="qs-header-row">
           <h2 className="qs-heading" style={{ borderBottom: 'none', paddingBottom: 0, marginBottom: 0 }}>
@@ -189,9 +226,12 @@ export default function WorkList() {
             </svg>
             Worklist
           </h2>
-          <div className="qs-header-actions">
+          <div className="qs-header-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button type="button" className="btn-outline" onClick={() => window.print()}>
               Export PDF
+            </button>
+            <button type="button" className="qs-filter-btn" onClick={() => setShowFilters((s) => !s)}>
+              {showFilters ? 'Hide Filters' : 'Show Filters'}
             </button>
           </div>
         </div>
@@ -336,34 +376,16 @@ export default function WorkList() {
                           {visibleCols.status && (
                             <td><span className={`status-pill ${pillClass}`}>{st}</span></td>
                           )}
-                          <td className="wl-action-cell" style={{ textAlign: 'center', position: 'relative' }}>
-                            <button
-                              type="button"
-                              className="wl-dots-btn"
-                              onClick={() => setOpenMenuKey((k) => (k === caseMenuKey ? null : caseMenuKey))}
-                              aria-label="Actions"
-                            >
-                              ⋮
-                            </button>
-                            {openMenuKey === caseMenuKey && primaryTest && (
-                              <div className="wl-action-menu">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuKey(null);
-                                    if (c.tests.length > 1) toggleExpand(c.id);
-                                    else setResultTestId(primaryTest.id);
-                                  }}
-                                >
-                                  <span>⊕</span> {c.tests.length > 1 ? 'View / Add Results' : 'Add Result'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openAudit(c, primaryTest)}
-                                >
-                                  <span>🛡</span> Audit
-                                </button>
-                              </div>
+                          <td className="wl-action-cell" style={{ textAlign: 'center' }}>
+                            {primaryTest && (
+                              <button
+                                type="button"
+                                className="wl-dots-btn"
+                                onClick={(e) => toggleActionMenu(e, caseMenuKey, c, primaryTest, true)}
+                                aria-label="Actions"
+                              >
+                                ⋮
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -392,34 +414,15 @@ export default function WorkList() {
                                         <td>{t.is_collected ? 'Yes' : 'No'}</td>
                                         <td>{t.is_urgent ? 'Yes' : 'No'}</td>
                                         <td><span className={`status-pill ${tPill}`}>{t.status}</span></td>
-                                        <td className="wl-action-cell" style={{ textAlign: 'center', position: 'relative' }}>
+                                        <td className="wl-action-cell" style={{ textAlign: 'center' }}>
                                           <button
                                             type="button"
                                             className="wl-dots-btn"
-                                            onClick={() => setOpenMenuKey((k) => (k === tMenuKey ? null : tMenuKey))}
+                                            onClick={(e) => toggleActionMenu(e, tMenuKey, c, t, false)}
                                             aria-label={`Actions for ${t.test_name}`}
                                           >
                                             ⋮
                                           </button>
-                                          {openMenuKey === tMenuKey && (
-                                            <div className="wl-action-menu">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setOpenMenuKey(null);
-                                                  setResultTestId(t.id);
-                                                }}
-                                              >
-                                                <span>⊕</span> Add Result
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() => openAudit(c, t)}
-                                              >
-                                                <span>🛡</span> Audit
-                                              </button>
-                                            </div>
-                                          )}
                                         </td>
                                       </tr>
                                     );
@@ -473,6 +476,7 @@ export default function WorkList() {
         </div>
       </div>
 
+      {showFilters && (
       <aside className="vf-filters-card">
         <div className="vf-filters-head">
           <span>FILTERS</span>
@@ -568,6 +572,33 @@ export default function WorkList() {
           </button>
         </div>
       </aside>
+      )}
+
+      {openMenu && createPortal(
+        <div
+          className="wl-action-menu wl-action-menu-portal"
+          style={{ top: openMenu.top, left: openMenu.left }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const m = openMenu;
+              setOpenMenu(null);
+              if (m.isCaseRow && m.caseRow.tests.length > 1) toggleExpand(m.caseRow.id);
+              else setResultTestId(m.test.id);
+            }}
+          >
+            <span>⊕</span> {openMenu.isCaseRow && openMenu.caseRow.tests.length > 1 ? 'View / Add Results' : 'Add Result'}
+          </button>
+          <button
+            type="button"
+            onClick={() => openAudit(openMenu.caseRow, openMenu.test)}
+          >
+            <span>🛡</span> Audit
+          </button>
+        </div>,
+        document.body,
+      )}
 
       {resultTestId !== null && (
         <ResultEntryModal

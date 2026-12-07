@@ -43,6 +43,7 @@ export default function ResultEntryModal({
   const [signatureId, setSignatureId] = useState('');
   const [printFormat, setPrintFormat] = useState<'Standard' | 'Range Chart'>('Standard');
   const [showHistory, setShowHistory] = useState(false);
+  const [showInterpretation, setShowInterpretation] = useState(false);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -73,6 +74,10 @@ export default function ResultEntryModal({
         setLoading(false);
       })
       .catch(() => { setError('Could not load the test parameters.'); setLoading(false); });
+    api
+      .get<{ history: HistoryRow[] }>(`/case-tests/${caseTestId}/history`)
+      .then((h) => { setHistory(h.history || []); setHistoryLoaded(true); })
+      .catch(() => { /* optional */ });
   }, [caseTestId]);
 
   async function loadHistory() {
@@ -233,6 +238,7 @@ export default function ResultEntryModal({
                 <tr>
                   <th>PARAMETER</th>
                   <th>CURRENT RESULT</th>
+                  <th>PREVIOUS RESULT</th>
                   <th>ABNORMAL</th>
                   <th>NORMAL RANGE</th>
                   <th>UNITS</th>
@@ -247,18 +253,36 @@ export default function ResultEntryModal({
                   const row = rows[p.id] ?? { value: '', comments: '', attachment: '', attachmentName: '', verify: false };
                   const flag = computeFlag(row.value, p.ref_min, p.ref_max, p.min_critical, p.max_critical);
                   const isAbnormal = Boolean(flag);
+                  const isCrit = flag === 'CL' || flag === 'CH';
+                  const dirLabel = flag === 'L' || flag === 'CL' ? 'LOW' : flag === 'H' || flag === 'CH' ? 'HIGH' : '';
+                  const prevEntry = history.find((h) => (h.parameter || '').toLowerCase() === p.name.toLowerCase());
                   const v = Number(row.value);
                   return (
                     <tr key={p.id}>
                       <td><strong>{p.name}</strong></td>
                       <td>
-                        <input
-                          className="rem-result-input"
-                          value={row.value}
-                          onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], value: e.target.value } }))}
-                          placeholder="Result"
-                          aria-label={`Result ${p.name}`}
-                        />
+                        <div className="rem-result-cell">
+                          <input
+                            className="rem-result-input"
+                            value={row.value}
+                            onChange={(e) => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], value: e.target.value } }))}
+                            placeholder="Result"
+                            aria-label={`Result ${p.name}`}
+                          />
+                          {row.value && (
+                            <button
+                              type="button"
+                              className="rem-clear-btn"
+                              title="Clear result"
+                              aria-label={`Clear ${p.name}`}
+                              onClick={() => setRows((prev) => ({ ...prev, [p.id]: { ...prev[p.id], value: '' } }))}
+                            >
+                              🗑
+                            </button>
+                          )}
+                          {dirLabel && <span className="rem-flag-pill">{dirLabel}</span>}
+                          {isCrit && <span className="rem-flag-pill is-crit">CRITICAL</span>}
+                        </div>
                         {printFormat === 'Range Chart' && Number.isFinite(v) && p.ref_min !== null && p.ref_max !== null && p.ref_max !== p.ref_min && (
                           <span className="range-chart" title={`Range ${p.ref_min} – ${p.ref_max}`}>
                             <span
@@ -268,10 +292,15 @@ export default function ResultEntryModal({
                           </span>
                         )}
                       </td>
+                      <td><span className="muted">{prevEntry?.result_value ?? '—'}</span></td>
                       <td style={{ textAlign: 'center' }}>
-                        <span className={isAbnormal ? 'flag-out' : 'muted small'}>
-                          {isAbnormal ? flagLabel(flag) : '—'}
-                        </span>
+                        <input
+                          type="checkbox"
+                          className="rem-abnormal-chk"
+                          checked={isAbnormal}
+                          readOnly
+                          aria-label={`Abnormal ${p.name}`}
+                        />
                       </td>
                       <td>{rangeText(p.ref_min, p.ref_max, p.units)}</td>
                       <td>{p.units ?? '—'}</td>
@@ -311,6 +340,7 @@ export default function ResultEntryModal({
                   <tr>
                     <th>PARAMETER</th>
                     <th>CURRENT RESULT</th>
+                    <th>PREVIOUS RESULT</th>
                     <th>ABNORMAL</th>
                     <th>NORMAL RANGE</th>
                     <th>UNITS</th>
@@ -318,27 +348,49 @@ export default function ResultEntryModal({
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td><strong>{info.test_name}</strong></td>
-                    <td>
-                      <input
-                        className="rem-result-input"
-                        value={single.value}
-                        onChange={(e) => setSingle((s) => ({ ...s, value: e.target.value }))}
-                        placeholder="Result"
-                        aria-label={`Result ${info.test_name}`}
-                      />
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      {(() => {
-                        const fl = computeFlag(single.value, info.ref_min, info.ref_max, info.min_critical, info.max_critical);
-                        return <span className={fl ? 'flag-out' : 'muted small'}>{fl ? flagLabel(fl) : '—'}</span>;
-                      })()}
-                    </td>
-                    <td>{rangeText(info.ref_min, info.ref_max, info.ref_units)}</td>
-                    <td>{info.ref_units ?? '—'}</td>
-                    <td>{info.max_critical ?? '—'} / {info.min_critical ?? '—'}</td>
-                  </tr>
+                  {(() => {
+                    const fl = computeFlag(single.value, info.ref_min, info.ref_max, info.min_critical, info.max_critical);
+                    const isAb = Boolean(fl);
+                    const isCrit = fl === 'CL' || fl === 'CH';
+                    const dirLabel = fl === 'L' || fl === 'CL' ? 'LOW' : fl === 'H' || fl === 'CH' ? 'HIGH' : '';
+                    const prevSingle = history[0]?.result_value ?? '—';
+                    return (
+                      <tr>
+                        <td><strong>{info.test_name}</strong></td>
+                        <td>
+                          <div className="rem-result-cell">
+                            <input
+                              className="rem-result-input"
+                              value={single.value}
+                              onChange={(e) => setSingle((s) => ({ ...s, value: e.target.value }))}
+                              placeholder="Result"
+                              aria-label={`Result ${info.test_name}`}
+                            />
+                            {single.value && (
+                              <button
+                                type="button"
+                                className="rem-clear-btn"
+                                title="Clear result"
+                                aria-label="Clear result"
+                                onClick={() => setSingle((s) => ({ ...s, value: '' }))}
+                              >
+                                🗑
+                              </button>
+                            )}
+                            {dirLabel && <span className="rem-flag-pill">{dirLabel}</span>}
+                            {isCrit && <span className="rem-flag-pill is-crit">CRITICAL</span>}
+                          </div>
+                        </td>
+                        <td><span className="muted">{prevSingle}</span></td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input type="checkbox" className="rem-abnormal-chk" checked={isAb} readOnly aria-label="Abnormal" />
+                        </td>
+                        <td>{rangeText(info.ref_min, info.ref_max, info.ref_units)}</td>
+                        <td>{info.ref_units ?? '—'}</td>
+                        <td>{info.max_critical ?? '—'} / {info.min_critical ?? '—'}</td>
+                      </tr>
+                    );
+                  })()}
                 </tbody>
               </table>
 
@@ -356,8 +408,73 @@ export default function ResultEntryModal({
           )}
         </div>
 
+        {showInterpretation && (
+          <div className="history-box" style={{ marginTop: 0 }}>
+            <h4>Interpretation Summary</h4>
+            {isCollection ? (
+              (() => {
+                const flagged = parameters
+                  .map((p) => ({
+                    p,
+                    val: rows[p.id]?.value ?? '',
+                    fl: computeFlag(rows[p.id]?.value ?? '', p.ref_min, p.ref_max, p.min_critical, p.max_critical),
+                  }))
+                  .filter((x) => x.fl);
+                return flagged.length === 0 ? (
+                  <p className="muted small">All entered parameters are within normal reference ranges.</p>
+                ) : (
+                  <ul style={{ margin: '4px 0 0 18px', fontSize: '0.84rem' }}>
+                    {flagged.map(({ p, val, fl }) => (
+                      <li key={p.id}>
+                        <strong>{p.name}</strong>: {val} {p.units ?? ''} — <span className="flag-out">{flagLabel(fl)}</span> (Normal: {rangeText(p.ref_min, p.ref_max, p.units)})
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()
+            ) : (
+              <p className="small">
+                <strong>{info.test_name}</strong>: {single.value || '—'} {info.ref_units ?? ''}{' '}
+                {(() => {
+                  const fl = computeFlag(single.value, info.ref_min, info.ref_max, info.min_critical, info.max_critical);
+                  return fl ? <span className="flag-out">({flagLabel(fl)})</span> : '(Normal)';
+                })()}
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="rem-footer">
-          <span className="muted small">Test status: <strong>{info.status}</strong></span>
+          <div className="rem-footer-actions">
+            <button
+              type="button"
+              className="rem-delete-btn"
+              onClick={() => {
+                if (isCollection) {
+                  setRows((prev) => {
+                    const cleared: Record<number, RowState> = {};
+                    for (const k of Object.keys(prev)) {
+                      const id = Number(k);
+                      cleared[id] = { ...prev[id], value: '', comments: '' };
+                    }
+                    return cleared;
+                  });
+                } else {
+                  setSingle((s) => ({ ...s, value: '', comments: '' }));
+                }
+              }}
+            >
+              🗑 Clear
+            </button>
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={() => setShowInterpretation((s) => !s)}
+            >
+              {showInterpretation ? 'Hide Interpretation' : 'View Interpretation'}
+            </button>
+            <span className="muted small" style={{ marginLeft: 6 }}>Status: <strong>{info.status}</strong></span>
+          </div>
           <div className="rem-footer-actions">
             <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
             <button type="button" className="psaved-show-slip-btn" onClick={() => void save()} disabled={busy}>
