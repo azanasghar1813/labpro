@@ -355,6 +355,11 @@ export default function Booking() {
     });
   }
 
+  function handleCaseDueAtChange(nextDueAt: string) {
+    setDueAt(nextDueAt);
+    setSelected((prev) => prev.map((s) => ({ ...s, dueAt: nextDueAt })));
+  }
+
   return (
     <div className="bk-page">
       {editCaseId && <h2>Edit Booking — Case {editCaseId}</h2>}
@@ -383,7 +388,7 @@ export default function Booking() {
               </label>
               <div className="bk-field">
                 <span>Due Date &amp; Time <em className="req">*</em></span>
-                <DateTimePicker value={dueAt} onChange={setDueAt} required />
+                <DateTimePicker value={dueAt} onChange={handleCaseDueAtChange} required />
               </div>
               <label className="bk-field">
                 <span>Phone <em className="req">*</em></span>
