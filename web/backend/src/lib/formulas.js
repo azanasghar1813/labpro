@@ -9,6 +9,7 @@
 const { create, all } = require('mathjs');
 
 const math = create(all, {});
+const mathEvaluate = math.evaluate.bind(math);
 // Disable matrix/allocation/meta functions to prevent memory-exhaustion DoS (B-M15).
 const blockedFns = {};
 for (const fn of ['ones', 'zeros', 'range', 'identity', 'eye', 'matrix', 'sparse', 'diag', 'kron', 'resize', 'reshape', 'import', 'createUnit', 'evaluate', 'parse', 'compile', 'simplify', 'derivative']) {
@@ -71,13 +72,14 @@ function evaluateFormula(formulaText, values) {
   }
   const tokens = extractTokens(formulaText);
   const scope = {};
+  const isFemale = String(values.sex || '').toLowerCase().startsWith('f');
   for (const token of tokens) {
     const key = token.toLowerCase();
     if (key === 'age') {
       if (values.age === undefined || values.age === null) throw new Error('Formula uses {age} but no patient age is available.');
       scope.age = Number(values.age);
     } else if (key === 'sex') {
-      scope.sex = String(values.sex || '').toLowerCase().startsWith('f') ? 'female' : 'male';
+      scope.sex = isFemale ? 'female' : 'male';
     } else if (/^\d+$/.test(token)) {
       const v = values[token];
       if (v === undefined || v === null || String(v).trim() === '') {
@@ -90,8 +92,16 @@ function evaluateFormula(formulaText, values) {
       throw new Error(`Unknown formula token {${token}}. Use {taid} numbers, {age} or {sex}.`);
     }
   }
-  // {28591} -> t28591 ; {age}/{sex} stay as-is.
-  let expr = formulaText.replace(/\{(\d+)\}/g, 't$1');
+  // {28591} -> t28591 ; {age}/{sex} -> age/sex.
+  let expr = formulaText
+    .replace(/\{(\d+)\}/g, 't$1')
+    .replace(/\{(age|sex)\}/gi, (_, k) => k.toLowerCase())
+    .replace(/\b(MIN|MAX)\s*\(/gi, (_, fn) => `${fn.toLowerCase()}(`)
+    .replace(/(?<![!<>=])=(?!=)/g, '==')
+    .replace(/\bsex\s*(==|!=)\s*['"](male|female)['"]/gi, (_, op, val) => {
+      const match = (val.toLowerCase() === 'female') === isFemale;
+      return (op === '==' ? match : !match) ? '1' : '0';
+    });
   expr = rewriteIf(expr);
   // Only the characters an arithmetic formula needs may appear.
   if (/[^0-9a-zA-Z_+\-*/^().,?:<>=!&| \t'"\n\r]/.test(expr)) {
@@ -99,7 +109,7 @@ function evaluateFormula(formulaText, values) {
   }
   let result;
   try {
-    result = math.evaluate(expr, scope);
+    result = mathEvaluate(expr, scope);
   } catch (err) {
     throw new Error(`Formula could not be evaluated: ${err.message}`);
   }

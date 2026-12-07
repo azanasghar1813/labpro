@@ -279,7 +279,7 @@ async function reportData(lab, c, tests, operatorName) {
     if (t.pattern === 'Collection') {
       const [params] = await pool.query(
         `SELECT st.id, st.name, st.units, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
-                st.display_number, r.result_value, r.flag, r.comments
+                st.printable_range, st.display_number, r.result_value, r.flag, r.comments
          FROM sub_tests st
          LEFT JOIN case_results r ON r.sub_test_id = st.id AND r.case_test_id = ?
          WHERE st.test_id = ? AND st.printable = 1 ORDER BY st.display_number`,
@@ -290,6 +290,7 @@ async function reportData(lab, c, tests, operatorName) {
         const rows = params.map((p) => ({
           name: p.name, units: p.units, refMin: p.ref_min === null ? null : Number(p.ref_min),
           refMax: p.ref_max === null ? null : Number(p.ref_max),
+          printableRange: p.printable_range || null,
           value: p.result_value ?? null, flag: p.flag || '', comments: p.comments || null,
         }));
         if (rows.some((r) => r.value !== null && r.value !== '')) anyResult = true;

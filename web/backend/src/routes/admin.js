@@ -664,7 +664,7 @@ router.get('/test-setting/:id', requirePermission('Test Setting'), async (req, r
     if (!row) return notFound(res, 'Test not found.');
     const [subs] = await pool.query(
       `SELECT id, taid, name, units, ref_min, ref_max, ref_min_female, ref_max_female,
-              min_critical, max_critical, printable, display_number
+              min_critical, max_critical, printable, printable_range, display_number
        FROM sub_tests WHERE test_id = ? ORDER BY display_number`,
       [row.id],
     );
@@ -680,7 +680,7 @@ router.get('/test-setting/:id', requirePermission('Test Setting'), async (req, r
         refMaxFemale: s.ref_max_female === null ? null : Number(s.ref_max_female),
         minCritical: s.min_critical === null ? null : Number(s.min_critical),
         maxCritical: s.max_critical === null ? null : Number(s.max_critical),
-        printable: s.printable === 1, displayNumber: s.display_number,
+        printable: s.printable === 1, printableRange: s.printable_range || null, displayNumber: s.display_number,
       })),
     });
   } catch (err) { next(err); }
