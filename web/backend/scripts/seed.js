@@ -11,6 +11,12 @@
 // choice so the second operator can actually sign in.
 const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
+const {
+  VERIFIED_TESTS,
+  VERIFIED_SUB_TESTS,
+  VERIFIED_FORMULAS,
+  UNMATCHED_DEMO_TESTS,
+} = require('./verified_catalog_data');
 
 // The 25 permissions, exact names from PDF §3.16.
 const PERMISSIONS = [
@@ -1289,62 +1295,135 @@ async function main() {
     [patientHash],
   );
 
-  // Test catalog (spec-named tests only).
+  // Remove junk/merged duplicate catalog entries if present from an earlier seed (§5.1, §5.7).
+  await pool.query("DELETE FROM tests WHERE name IN ('BISMILLAH', 'Copper (24 Urine)', 'PROTEIN ELECTROPHORESIS')");
+
+  // Test catalog (verified + §5-corrected, preserving existing prices).
   const deptIds = {};
   const [depts] = await pool.query('SELECT id, name FROM departments');
   for (const d of depts) deptIds[d.name] = d.id;
-  for (const t of TESTS) {
+
+  const testIdByName = new Map();
+  for (const t of VERIFIED_TESTS) {
     await pool.query(
-      `INSERT INTO tests (department_id, name, price, specimen, container, pattern, ref_min, ref_max, min_critical, max_critical, ref_units)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)
-       ON DUPLICATE KEY UPDATE price = VALUES(price), specimen = VALUES(specimen),
-         container = VALUES(container), pattern = VALUES(pattern), department_id = VALUES(department_id),
-         ref_min = VALUES(ref_min), ref_max = VALUES(ref_max),
-         min_critical = VALUES(min_critical), max_critical = VALUES(max_critical), ref_units = VALUES(ref_units)`,
-      [deptIds[t.dept], t.name, t.price, t.specimen, t.container, t.pattern,
-       t.refMin ?? null, t.refMax ?? null, t.critMin ?? null, t.critMax ?? null, t.units ?? null],
+      `INSERT INTO tests (department_id, name, short_code, report_heading, price, specimen, container, pattern,
+                          ref_min, ref_max, ref_min_female, ref_max_female, min_critical, max_critical, ref_units, printable_range)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON DUPLICATE KEY UPDATE
+         department_id = VALUES(department_id),
+         short_code = COALESCE(VALUES(short_code), short_code),
+         report_heading = VALUES(report_heading),
+         specimen = VALUES(specimen),
+         container = VALUES(container),
+         pattern = VALUES(pattern),
+         ref_min = VALUES(ref_min),
+         ref_max = VALUES(ref_max),
+         ref_min_female = VALUES(ref_min_female),
+         ref_max_female = VALUES(ref_max_female),
+         min_critical = VALUES(min_critical),
+         max_critical = VALUES(max_critical),
+         ref_units = VALUES(ref_units),
+         printable_range = VALUES(printable_range)`,
+      [
+        deptIds[t.dept] || null, t.name, t.shortCode || null, t.reportHeading || `${t.name} Report`,
+        t.price, t.specimen || null, t.container || null, t.pattern || 'Single',
+        t.refMin ?? null, t.refMax ?? null, t.refMinFemale ?? null, t.refMaxFemale ?? null,
+        t.minCritical ?? null, t.maxCritical ?? null, t.refUnits ?? null, t.printableRange ?? null,
+      ],
     );
+    const [[row]] = await pool.query('SELECT id FROM tests WHERE name = ?', [t.name]);
+    if (row) testIdByName.set(t.name, row.id);
   }
 
-  for (const t of EXTRA_TESTS) {
-    await pool.query(
-      `INSERT INTO tests (department_id, name, price, specimen, container, pattern)
-       VALUES (?,?,?,?,?,?)
-       ON DUPLICATE KEY UPDATE price = VALUES(price), specimen = VALUES(specimen),
-         container = VALUES(container), pattern = VALUES(pattern), department_id = VALUES(department_id)`,
-      [deptIds[t.dept], t.name, t.price, t.specimen, t.container, t.pattern],
-    );
+  // Seed verified sub-tests for all Collection tests.
+  // CBC keeps canonical taids 28591-28618; all other collection tests get deterministic taids >= 30001.
+  let nextTaid = 30001;
+  let totalSubTests = 0;
+  const subTestMapByTest = new Map(); // testId -> Map<paramName, { id, taid }>
+
+  for (const [testName, params] of Object.entries(VERIFIED_SUB_TESTS)) {
+    const testId = testIdByName.get(testName);
+    if (!testId) continue;
+    const isCbcBase = testName === 'CBC';
+    const paramMap = new Map();
+    for (let i = 0; i < params.length; i += 1) {
+      const p = params[i];
+      const displayNumber = i + 1;
+      const [[existing]] = await pool.query(
+        'SELECT id, taid FROM sub_tests WHERE test_id = ? AND display_number = ?',
+        [testId, displayNumber],
+      );
+      const taid = existing ? existing.taid : (isCbcBase ? 28591 + i : nextTaid++);
+      if (!isCbcBase && taid >= nextTaid) nextTaid = taid + 1;
+      await pool.query(
+        `INSERT INTO sub_tests (test_id, taid, name, display_number, units, ref_min, ref_max,
+                                ref_min_female, ref_max_female, min_critical, max_critical, printable_range)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+         ON DUPLICATE KEY UPDATE
+           name = VALUES(name),
+           units = VALUES(units),
+           ref_min = VALUES(ref_min),
+           ref_max = VALUES(ref_max),
+           ref_min_female = VALUES(ref_min_female),
+           ref_max_female = VALUES(ref_max_female),
+           min_critical = VALUES(min_critical),
+           max_critical = VALUES(max_critical),
+           printable_range = VALUES(printable_range)`,
+        [
+          testId, taid, p.name, displayNumber, p.units ?? null,
+          p.refMin ?? null, p.refMax ?? null, p.refMinFemale ?? null, p.refMaxFemale ?? null,
+          p.minCritical ?? null, p.maxCritical ?? null, p.printableRange ?? null,
+        ],
+      );
+      const [[subRow]] = await pool.query(
+        'SELECT id, taid FROM sub_tests WHERE test_id = ? AND display_number = ?',
+        [testId, displayNumber],
+      );
+      if (subRow) paramMap.set(p.name, subRow);
+      totalSubTests += 1;
+    }
+    subTestMapByTest.set(testId, paramMap);
   }
 
-  for (const t of DEMO_TESTS) {
-    await pool.query(
-      `INSERT INTO tests (department_id, name, price, specimen, container, pattern)
-       VALUES (?,?,?,?,?,?)
-       ON DUPLICATE KEY UPDATE price = VALUES(price), specimen = VALUES(specimen),
-         container = VALUES(container), pattern = VALUES(pattern), department_id = VALUES(department_id)`,
-      [deptIds[t.dept], t.name, t.price, t.specimen, t.container, t.pattern],
-    );
-  }
+  // Seed verified formulas (§2) — excludes Total Lipids.
+  let totalFormulas = 0;
+  for (const f of VERIFIED_FORMULAS) {
+    for (const testName of f.testNames) {
+      const testId = testIdByName.get(testName);
+      if (!testId) continue;
+      const paramMap = subTestMapByTest.get(testId);
+      if (!paramMap) continue;
+      const resSub = paramMap.get(f.resultParam);
+      if (!resSub) continue;
+      const invSub = f.invokeParam ? paramMap.get(f.invokeParam) : null;
 
-  // CBC sub-tests with unique display numbers 1-28 and taids 28591-28618,
-  // plus units, reference ranges and critical limits (see table above).
-  const [[cbc]] = await pool.query("SELECT id FROM tests WHERE name = 'CBC'");
-  for (let i = 0; i < CBC_SUB_TESTS.length; i += 1) {
-    const [name, units, refMin, refMax, critMin, critMax] = CBC_SUB_TESTS[i];
-    await pool.query(
-      `INSERT INTO sub_tests (test_id, taid, name, display_number, units, ref_min, ref_max, min_critical, max_critical)
-       VALUES (?,?,?,?,?,?,?,?,?)
-       ON DUPLICATE KEY UPDATE name = VALUES(name), display_number = VALUES(display_number),
-         units = VALUES(units), ref_min = VALUES(ref_min), ref_max = VALUES(ref_max),
-         min_critical = VALUES(min_critical), max_critical = VALUES(max_critical)`,
-      [cbc.id, 28591 + i, name, i + 1, units, refMin, refMax, critMin, critMax],
-    );
+      // Replace {Param Name} tokens with {taid} while preserving {age} and {sex}.
+      let missingToken = false;
+      const formulaText = f.expr.replace(/\{([^{}]+)\}/g, (_, tok) => {
+        const key = tok.trim();
+        if (key.toLowerCase() === 'age' || key.toLowerCase() === 'sex') return `{${key.toLowerCase()}}`;
+        const ref = paramMap.get(key);
+        if (!ref) { missingToken = true; return `{${key}}`; }
+        return `{${ref.taid}}`;
+      });
+      if (missingToken) continue;
+
+      await pool.query(
+        'DELETE FROM formulas WHERE test_id = ? AND result_sub_test_id = ?',
+        [testId, resSub.id],
+      );
+      await pool.query(
+        'INSERT INTO formulas (test_id, result_sub_test_id, formula_text, round_decimals, invoke_on_sub_test_id) VALUES (?,?,?,?,?)',
+        [testId, resSub.id, formulaText, f.roundDecimals ?? 1, invSub ? invSub.id : null],
+      );
+      totalFormulas += 1;
+    }
   }
 
   console.log('Seed complete.');
   console.log('  Lab logins: admin / admin (Admin, all 25 permissions); demo1122 / demo123 (RECEPTION)');
   console.log('  Patient login: 4055934 / patient123');
-  console.log(`  Tests seeded: 8 named tests + ${EXTRA_TESTS.length} generic seed tests + ${DEMO_TESTS.length} demo tests + CBC with 28 sub-tests (display numbers 1-28, unique)`);
+  console.log(`  Tests seeded: ${VERIFIED_TESTS.length} verified tests (${totalSubTests} sub-test parameters, ${totalFormulas} formulas; ${UNMATCHED_DEMO_TESTS.length} unmatched legacy demo tests)`);
   await pool.end();
 }
 
