@@ -10,6 +10,7 @@ export interface Lookups {
   collectionPoints: LookupItem[];
   panels: (LookupItem & { is_cash_panel: number })[];
   consultants: LookupItem[];
+  outsourceLabs?: LookupItem[];
   signatures: SignatureItem[];
   labSettings: { skip_verification: number; same_day_report_hours: number; default_panel_id?: number | null };
 }

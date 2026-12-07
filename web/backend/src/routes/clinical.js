@@ -29,6 +29,23 @@ const CASE_STATUSES = ['PENDING', 'READY', 'VERIFIED', 'PRINTED', 'CANCELLED'];
 
 // Money is DECIMAL in the schema; round to 2dp at every step so the
 // client-visible totals always add up exactly.
+const SPECIMEN_OPTIONS = ['Taken in Lab', 'Brought to Lab', 'Produced in Lab'];
+let specimenColumnEnsured = false;
+async function ensureCaseSpecimenColumn(queryable) {
+  if (specimenColumnEnsured) return;
+  try {
+    await queryable.query("ALTER TABLE cases ADD COLUMN specimen VARCHAR(64) NULL DEFAULT 'Taken in Lab'");
+  } catch (err) {
+    if (err?.code !== 'ER_DUP_FIELDNAME' && err?.errno !== 1060) throw err;
+  }
+  specimenColumnEnsured = true;
+}
+
+function normalizeSpecimen(v) {
+  const s = String(v || '').trim();
+  return SPECIMEN_OPTIONS.includes(s) ? s : 'Taken in Lab';
+}
+
 function round2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
 function num(v) { const n = Number(v); return Number.isFinite(n) ? n : null; }
 
@@ -237,24 +254,27 @@ router.get('/lookups', requireAnyPermission(...CLINICAL), async (req, res, next)
       'SELECT id, name, is_cash_panel FROM panels WHERE lab_id = ? AND is_active = 1 ORDER BY name', [labId]);
     const [consultants] = await pool.query(
       'SELECT id, name FROM consultants WHERE lab_id = ? AND is_active = 1 ORDER BY name', [labId]);
+    const [outsourceLabs] = await pool.query(
+      'SELECT id, name FROM outsource_labs WHERE lab_id = ? AND is_active = 1 ORDER BY name', [labId]);
     const [signatures] = await pool.query(
       'SELECT id, slot_number, doctor_name, qualifications, position_in_report, is_active FROM signatures WHERE lab_id = ? ORDER BY slot_number',
       [labId]);
     const [[lab]] = await pool.query('SELECT skip_verification, same_day_report_hours, default_panel_id FROM labs WHERE id = ?', [labId]);
-    res.json({ collectionPoints, panels, consultants, signatures, labSettings: lab || { skip_verification: 1, same_day_report_hours: 2 } });
+    res.json({ collectionPoints, panels, consultants, outsourceLabs, signatures, labSettings: lab || { skip_verification: 1, same_day_report_hours: 2 } });
   } catch (err) { next(err); }
 });
 
-// Live test search ("Advance Search For Test", §3.2).
+// Live test search ("Advance Search For Test", §3.2). Supports ?all=1 for the Test Panel picker.
 router.get('/tests/search', requireAnyPermission(...CLINICAL), async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
+    const fetchAll = req.query.all === '1' || req.query.all === 'true';
     const [rows] = await pool.query(
-      `SELECT t.id, t.name, t.price, t.pattern, t.specimen, t.container, d.name AS department
+      `SELECT t.id, t.name, t.short_code AS shortCode, t.price, t.pattern, t.specimen, t.container, d.name AS department
        FROM tests t LEFT JOIN departments d ON d.id = t.department_id
-       WHERE t.is_active = 1 AND (t.name LIKE ? OR t.short_code LIKE ?)
-       ORDER BY t.name LIMIT 30`,
-      [`%${q}%`, `%${q}%`],
+       WHERE t.is_active = 1 AND (? = '' OR t.name LIKE ? OR t.short_code LIKE ? OR d.name LIKE ?)
+       ORDER BY t.name${fetchAll ? '' : ' LIMIT 40'}`,
+      [q, `%${q}%`, `%${q}%`, `%${q}%`],
     );
     // Active test packages matching the query: booking one adds all its
     // tests (Phase 3, §3.21 — the package picker fix).
@@ -404,7 +424,16 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
       `SELECT id, name, price FROM tests WHERE id IN (${testIds.map(() => '?').join(',')}) AND is_active = 1`, testIds);
     if (catalog.length !== testIds.length) { await conn.rollback(); return bad(res, 'One or more selected tests do not exist.'); }
     const priceById = new Map(catalog.map((t) => [t.id, Number(t.price)]));
-    const charges = testIds.map((id) => priceById.get(id));
+    const customPriceById = new Map();
+    const outsourceById = new Map();
+    for (const t of b.tests) {
+      const tid = Number(t.testId);
+      const cp = num(t.price);
+      if (cp !== null && cp >= 0) customPriceById.set(tid, round2(cp));
+      const olId = t.outsourceLabId ? Number(t.outsourceLabId) : null;
+      if (olId) outsourceById.set(tid, olId);
+    }
+    const charges = testIds.map((id) => (customPriceById.has(id) ? customPriceById.get(id) : priceById.get(id)));
     const billing = computeBilling(charges, b.discountPercent, b.paid);
     if (billing.paid > billing.net) { await conn.rollback(); return bad(res, 'Paid amount cannot be more than the Net Bill.'); }
     const [[labLimits]] = await conn.query('SELECT operator_discount_limit, same_day_report_hours FROM labs WHERE id = ?', [labId]);
@@ -489,17 +518,19 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     const defaultHours = Number(labRow?.same_day_report_hours) > 0 ? Number(labRow.same_day_report_hours) : 2;
     const dueAt = b.dueAt ? new Date(b.dueAt) : new Date(Date.now() + defaultHours * 60 * 60 * 1000);
     if (Number.isNaN(dueAt.getTime())) { await conn.rollback(); return bad(res, 'Due Date & Time is not valid.'); }
+    await ensureCaseSpecimenColumn(conn);
+    const specimen = normalizeSpecimen(b.specimen);
     const [caseIns] = await conn.query(
       `INSERT INTO cases (case_id, patient_id, collection_point_id, panel_id, consultant_id, lab_id,
          booked_by, due_at, status, total, discount_percent, discount_amount, discount_reason,
          net, paid, due_paid, balance, home_sample_collection, home_sample_address, remarks,
-         send_slip_on_whatsapp, print_lab_copy, ref_by)
-       VALUES (?,?,?,?,?,?,?,?,'PENDING',?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
+         send_slip_on_whatsapp, print_lab_copy, ref_by, specimen)
+       VALUES (?,?,?,?,?,?,?,?,'PENDING',?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)`,
       [caseId, patientId, b.collectionPointId || null, b.panelId || null, b.consultantId || null,
        labId, req.user.id, dueAt, billing.total, billing.discountPercent, billing.discountAmount,
        b.discountReason || null, billing.net, billing.paid, billing.balance,
        b.homeSampleCollection ? 1 : 0, b.homeSampleAddress || null, b.remarks || null,
-       b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null],
+       b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null, specimen],
     );
     const caseDbId = caseIns.insertId;
     await writeOutbox(conn, 'cases', caseDbId, 'INSERT', {
@@ -520,9 +551,9 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
       const charge = charges[i];
       const discount = billing.total > 0 ? round2((charge / billing.total) * billing.discountAmount) : 0;
       const [ctIns] = await conn.query(
-        `INSERT INTO case_tests (case_id, test_id, charges, discount, net, is_urgent, is_collected, status)
-         VALUES (?,?,?,?,?,?, ?, 'PENDING')`,
-        [caseDbId, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtBooking],
+        `INSERT INTO case_tests (case_id, test_id, charges, discount, net, is_urgent, is_collected, outsource_lab_id, status)
+         VALUES (?,?,?,?,?,?, ?, ?, 'PENDING')`,
+        [caseDbId, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtBooking, outsourceById.get(testIds[i]) || null],
       );
       await writeOutbox(conn, 'case_tests', ctIns.insertId, 'INSERT', {
         case_id: caseDbId, test_id: testIds[i], status: 'PENDING',
@@ -573,8 +604,8 @@ router.get('/cases/:id', requirePermission('Search'), async (req, res, next) => 
     if (rows.length === 0) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
     const c = rows[0];
     const [tests] = await pool.query(
-      `SELECT ct.id, ct.test_id, t.name AS test_name, t.pattern, ct.charges, ct.discount,
-              ct.net, ct.is_urgent, ct.is_collected, ct.status, ct.result_value, ct.flag
+      `SELECT ct.id, ct.test_id, t.name AS test_name, t.short_code, t.pattern, ct.charges, ct.discount,
+              ct.net, ct.is_urgent, ct.is_collected, ct.outsource_lab_id, ct.status, ct.result_value, ct.flag
        FROM case_tests ct JOIN tests t ON t.id = ct.test_id WHERE ct.case_id = ? ORDER BY ct.id`,
       [c.id],
     );
@@ -627,7 +658,16 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     const [catalog] = await conn.query(`SELECT id, price FROM tests WHERE id IN (${testIds.map(() => '?').join(',')}) AND is_active = 1`, testIds);
     if (catalog.length !== testIds.length) { await conn.rollback(); return bad(res, 'One or more selected tests do not exist.'); }
     const priceById = new Map(catalog.map((t) => [t.id, Number(t.price)]));
-    const charges = testIds.map((id) => priceById.get(id));
+    const customPriceById = new Map();
+    const outsourceById = new Map();
+    for (const t of b.tests) {
+      const tid = Number(t.testId);
+      const cp = num(t.price);
+      if (cp !== null && cp >= 0) customPriceById.set(tid, round2(cp));
+      const olId = t.outsourceLabId ? Number(t.outsourceLabId) : null;
+      if (olId) outsourceById.set(tid, olId);
+    }
+    const charges = testIds.map((id) => (customPriceById.has(id) ? customPriceById.get(id) : priceById.get(id)));
     const billing = computeBilling(charges, b.discountPercent, b.paid);
     if (billing.paid > billing.net) { await conn.rollback(); return bad(res, 'Paid amount cannot be more than the Net Bill.'); }
     const [[labLimits]] = await conn.query('SELECT operator_discount_limit, same_day_report_hours FROM labs WHERE id = ?', [labId]);
@@ -652,17 +692,19 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     await writeOutbox(conn, 'patients', c.patient_id, 'UPDATE', {
       mrn: c.mrn, full_name: String(b.patientName).trim(), phone,
     });
+    await ensureCaseSpecimenColumn(conn);
+    const specimen = normalizeSpecimen(b.specimen);
     await conn.query(
       `UPDATE cases SET collection_point_id = ?, panel_id = ?, consultant_id = ?, due_at = ?,
          status = 'PENDING', is_verified = 0,
          total = ?, discount_percent = ?, discount_amount = ?, discount_reason = ?, net = ?,
          paid = ?, balance = ?, home_sample_collection = ?, home_sample_address = ?, remarks = ?,
-         send_slip_on_whatsapp = ?, print_lab_copy = ?, ref_by = ? WHERE id = ?`,
+         send_slip_on_whatsapp = ?, print_lab_copy = ?, ref_by = ?, specimen = ? WHERE id = ?`,
       [b.collectionPointId || null, b.panelId || null, b.consultantId || null,
        dueAt, billing.total, billing.discountPercent, billing.discountAmount,
        b.discountReason || null, billing.net, billing.paid, round2(billing.net - billing.paid - Number(c.due_paid || 0)),
        b.homeSampleCollection ? 1 : 0, b.homeSampleAddress || null, b.remarks || null,
-       b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null, c.id],
+       b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null, specimen, c.id],
     );
     await writeCaseOutbox(conn, c.id, 'UPDATE');
     // Replace the test list (results of removed tests are deleted by cascade).
@@ -680,9 +722,9 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
       const charge = charges[i];
       const discount = billing.total > 0 ? round2((charge / billing.total) * billing.discountAmount) : 0;
       const [ctIns] = await conn.query(
-        `INSERT INTO case_tests (case_id, test_id, charges, discount, net, is_urgent, is_collected, status)
-         VALUES (?,?,?,?,?,?, ?, 'PENDING')`,
-        [c.id, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtEdit],
+        `INSERT INTO case_tests (case_id, test_id, charges, discount, net, is_urgent, is_collected, outsource_lab_id, status)
+         VALUES (?,?,?,?,?,?, ?, ?, 'PENDING')`,
+        [c.id, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtEdit, outsourceById.get(testIds[i]) || null],
       );
       await writeOutbox(conn, 'case_tests', ctIns.insertId, 'INSERT', {
         case_id: c.id, test_id: testIds[i], status: 'PENDING',

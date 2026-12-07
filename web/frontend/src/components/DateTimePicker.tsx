@@ -5,6 +5,7 @@ interface DateTimePickerProps {
   onChange: (value: string) => void;
   required?: boolean;
   id?: string;
+  compact?: boolean;
 }
 
 const MONTHS = [
@@ -12,8 +13,6 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const HOURS_12 = Array.from({ length: 12 }, (_, i) => i + 1); // 1..12
-const MINUTES_60 = Array.from({ length: 60 }, (_, i) => i);    // 0..59
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -36,28 +35,39 @@ function formatLocalValue(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-function formatDisplay(d: Date): string {
+function formatDisplay(d: Date, compact?: boolean): string {
   const monthShort = MONTHS[d.getMonth()].slice(0, 3);
   const h24 = d.getHours();
   const ampm = h24 >= 12 ? 'PM' : 'AM';
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  if (compact) {
+    return `${monthShort} ${d.getDate()}, ${d.getFullYear()}, ${h12}:${pad2(d.getMinutes())} ${ampm}`;
+  }
   return `${monthShort} ${d.getDate()}, ${d.getFullYear()} • ${pad2(h12)}:${pad2(d.getMinutes())} ${ampm}`;
 }
 
-export default function DateTimePicker({ value, onChange, required, id }: DateTimePickerProps) {
+export default function DateTimePicker({ value, onChange, required, id, compact }: DateTimePickerProps) {
   const selected = useMemo(() => parseLocalValue(value), [value]);
   const [open, setOpen] = useState(false);
   const [viewYear, setViewYear] = useState(selected.getFullYear());
   const [viewMonth, setViewMonth] = useState(selected.getMonth());
 
+  const h24 = selected.getHours();
+  const isPM = h24 >= 12;
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const minute = selected.getMinutes();
+
+  const [hourDraft, setHourDraft] = useState(pad2(h12));
+  const [minDraft, setMinDraft] = useState(pad2(minute));
+
   const rootRef = useRef<HTMLDivElement>(null);
-  const hourListRef = useRef<HTMLDivElement>(null);
-  const minListRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setViewYear(selected.getFullYear());
     setViewMonth(selected.getMonth());
-  }, [selected]);
+    setHourDraft(pad2(h12));
+    setMinDraft(pad2(minute));
+  }, [selected, h12, minute]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,16 +85,6 @@ export default function DateTimePicker({ value, onChange, required, id }: DateTi
       document.removeEventListener('mousedown', onDocMouseDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
-
-  // Center active hour & minute when opening
-  useEffect(() => {
-    if (!open) return;
-    const raf = requestAnimationFrame(() => {
-      hourListRef.current?.querySelector('.is-selected')?.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
-      minListRef.current?.querySelector('.is-selected')?.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
-    });
-    return () => cancelAnimationFrame(raf);
   }, [open]);
 
   const calendarCells = useMemo(() => {
@@ -108,10 +108,6 @@ export default function DateTimePicker({ value, onChange, required, id }: DateTi
   }, [viewYear, viewMonth]);
 
   const today = new Date();
-  const h24 = selected.getHours();
-  const isPM = h24 >= 12;
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  const minute = selected.getMinutes();
 
   function updateDate(year: number, month: number, day: number) {
     const next = new Date(selected);
@@ -125,6 +121,42 @@ export default function DateTimePicker({ value, onChange, required, id }: DateTi
     if (nextIsPM) nextH24 += 12;
     next.setHours(nextH24, nextMin, 0, 0);
     onChange(formatLocalValue(next));
+  }
+
+  function stepHour(delta: number) {
+    const next = ((h12 - 1 + delta + 12) % 12) + 1;
+    updateTime(next, minute, isPM);
+  }
+
+  function stepMinute(delta: number) {
+    const next = (minute + delta + 60) % 60;
+    updateTime(h12, next, isPM);
+  }
+
+  function commitHourDraft(raw: string) {
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) {
+      setHourDraft(pad2(h12));
+      return;
+    }
+    let n = parseInt(digits, 10);
+    if (n < 1) n = 1;
+    if (n > 12) n = 12;
+    setHourDraft(pad2(n));
+    updateTime(n, minute, isPM);
+  }
+
+  function commitMinDraft(raw: string) {
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) {
+      setMinDraft(pad2(minute));
+      return;
+    }
+    let n = parseInt(digits, 10);
+    if (n < 0) n = 0;
+    if (n > 59) n = 59;
+    setMinDraft(pad2(n));
+    updateTime(h12, n, isPM);
   }
 
   function applyPreset(kind: 'plus2h' | 'plus4h' | 'today6pm' | 'tomorrow9am' | 'now') {
@@ -152,7 +184,7 @@ export default function DateTimePicker({ value, onChange, required, id }: DateTi
   }
 
   return (
-    <div className="dtp-root" ref={rootRef}>
+    <div className={`dtp-root ${compact ? 'is-compact' : ''}`} ref={rootRef}>
       {required && (
         <input
           type="text"
@@ -167,12 +199,12 @@ export default function DateTimePicker({ value, onChange, required, id }: DateTi
       <button
         id={id}
         type="button"
-        className={`dtp-trigger ${open ? 'is-open' : ''}`}
+        className={`dtp-trigger ${compact ? 'is-compact' : ''} ${open ? 'is-open' : ''}`}
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <span className="dtp-trigger-text">{value ? formatDisplay(selected) : 'Select date & time'}</span>
+        <span className="dtp-trigger-text">{value ? formatDisplay(selected, compact) : 'Select date & time'}</span>
         <span className="dtp-trigger-icon" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <rect x="3" y="4" width="18" height="18" rx="3" />
@@ -184,7 +216,7 @@ export default function DateTimePicker({ value, onChange, required, id }: DateTi
       </button>
 
       {open && (
-        <div className="dtp-popover" role="dialog" aria-label="Choose due date and time">
+        <div className={`dtp-popover ${compact ? 'is-compact-pop' : ''}`} role="dialog" aria-label="Choose due date and time">
           {/* Quick Presets */}
           <div className="dtp-presets">
             <button type="button" className="dtp-preset-pill" onClick={() => applyPreset('plus2h')}>+2 Hours</button>
@@ -232,58 +264,85 @@ export default function DateTimePicker({ value, onChange, required, id }: DateTi
               </div>
             </div>
 
-            {/* Time Panel */}
+            {/* Stepper + Editable Box Time Panel */}
             <div className="dtp-time">
-              <div className="dtp-time-badge">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-                </svg>
-                <span>{pad2(h12)}:{pad2(minute)} {isPM ? 'PM' : 'AM'}</span>
-              </div>
-
-              <div className="dtp-time-cols">
-                <div className="dtp-time-col" ref={hourListRef} aria-label="Hour">
-                  {HOURS_12.map((hr) => (
-                    <button
-                      key={hr}
-                      type="button"
-                      className={`dtp-time-cell ${hr === h12 ? 'is-selected' : ''}`}
-                      onClick={() => updateTime(hr, minute, isPM)}
-                    >
-                      {pad2(hr)}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="dtp-time-col" ref={minListRef} aria-label="Minute">
-                  {MINUTES_60.map((mn) => (
-                    <button
-                      key={mn}
-                      type="button"
-                      className={`dtp-time-cell ${mn === minute ? 'is-selected' : ''}`}
-                      onClick={() => updateTime(h12, mn, isPM)}
-                    >
-                      {pad2(mn)}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="dtp-ampm-col" aria-label="AM or PM">
-                  <button
-                    type="button"
-                    className={`dtp-ampm-btn ${!isPM ? 'is-selected' : ''}`}
-                    onClick={() => updateTime(h12, minute, false)}
-                  >
-                    AM
+              <div className="dtp-time-title">TIME</div>
+              <div className="dtp-stepper-row">
+                {/* Hour */}
+                <div className="dtp-step-col">
+                  <button type="button" className="dtp-step-arrow" onClick={() => stepHour(1)} aria-label="Increase hour">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15" /></svg>
                   </button>
-                  <button
-                    type="button"
-                    className={`dtp-ampm-btn ${isPM ? 'is-selected' : ''}`}
-                    onClick={() => updateTime(h12, minute, true)}
-                  >
-                    PM
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    className="dtp-step-input"
+                    value={hourDraft}
+                    aria-label="Hour"
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 2);
+                      setHourDraft(val);
+                      const n = parseInt(val, 10);
+                      if (n >= 1 && n <= 12) updateTime(n, minute, isPM);
+                    }}
+                    onBlur={() => commitHourDraft(hourDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowUp') { e.preventDefault(); stepHour(1); }
+                      if (e.key === 'ArrowDown') { e.preventDefault(); stepHour(-1); }
+                      if (e.key === 'Enter') { e.preventDefault(); commitHourDraft(hourDraft); }
+                    }}
+                  />
+                  <button type="button" className="dtp-step-arrow" onClick={() => stepHour(-1)} aria-label="Decrease hour">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
                   </button>
                 </div>
+
+                <div className="dtp-step-colon" aria-hidden="true">
+                  <span /><span />
+                </div>
+
+                {/* Minute */}
+                <div className="dtp-step-col">
+                  <button type="button" className="dtp-step-arrow" onClick={() => stepMinute(1)} aria-label="Increase minute">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15" /></svg>
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    className="dtp-step-input"
+                    value={minDraft}
+                    aria-label="Minute"
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 2);
+                      setMinDraft(val);
+                      const n = parseInt(val, 10);
+                      if (!Number.isNaN(n) && n >= 0 && n <= 59) updateTime(h12, n, isPM);
+                    }}
+                    onBlur={() => commitMinDraft(minDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowUp') { e.preventDefault(); stepMinute(1); }
+                      if (e.key === 'ArrowDown') { e.preventDefault(); stepMinute(-1); }
+                      if (e.key === 'Enter') { e.preventDefault(); commitMinDraft(minDraft); }
+                    }}
+                  />
+                  <button type="button" className="dtp-step-arrow" onClick={() => stepMinute(-1)} aria-label="Decrease minute">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
+                  </button>
+                </div>
+
+                {/* AM / PM toggle */}
+                <button
+                  type="button"
+                  className="dtp-ampm-toggle"
+                  onClick={() => updateTime(h12, minute, !isPM)}
+                  title="Click to switch AM / PM"
+                >
+                  {isPM ? 'PM' : 'AM'}
+                </button>
               </div>
             </div>
           </div>

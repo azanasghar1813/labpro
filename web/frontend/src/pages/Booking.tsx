@@ -11,10 +11,20 @@ import { ApiError, api } from '../api';
 import { Barcode, formatCnic, formatPkPhone, isValidCnic, isValidPkPhone, money } from '../clinical';
 import { useLookups } from '../components/CaseFilters';
 import DateTimePicker from '../components/DateTimePicker';
+import SearchableSelect from '../components/SearchableSelect';
+import TestPanelModal, { type CatalogTestItem } from '../components/TestPanelModal';
 
 const PAYMENT_MODES = ['Cash', 'Bank', 'JazzCash', 'Easypaisa', 'Bank Account', 'Card', 'Cheque', 'Online'];
 
-interface SelectedTest { testId: number; name: string; price: number; isUrgent: boolean }
+interface SelectedTest {
+  testId: number;
+  name: string;
+  shortCode?: string | null;
+  price: number;
+  isUrgent: boolean;
+  dueAt: string;
+  outsourceLabId?: number | null;
+}
 interface LookupPatient {
   id: number; mrn: string; full_name: string; phone: string | null; whatsapp_no: string | null;
   age: number | null; age_unit: string | null; gender: string | null;
@@ -59,11 +69,13 @@ export default function Booking() {
   const [collectionPointId, setCollectionPointId] = useState('');
   const [panelId, setPanelId] = useState('');
   const [consultantId, setConsultantId] = useState('');
+  const [specimen, setSpecimen] = useState('Taken in Lab');
   const [dueAt, setDueAt] = useState(defaultDueAt);
   const [testQuery, setTestQuery] = useState('');
-  const [testResults, setTestResults] = useState<{ id: number; name: string; price: number; pattern: string }[]>([]);
+  const [testResults, setTestResults] = useState<{ id: number; name: string; shortCode?: string | null; price: number; pattern: string; department?: string | null }[]>([]);
   const [packageResults, setPackageResults] = useState<{ id: number; name: string; totalPrice: number; tests: { id: number; name: string; price: number }[] }[]>([]);
   const [selected, setSelected] = useState<SelectedTest[]>([]);
+  const [showTestPanel, setShowTestPanel] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [cnic, setCnic] = useState('');
   const [email, setEmail] = useState('');
@@ -126,21 +138,23 @@ export default function Booking() {
         case_id: string; full_name: string; phone: string; whatsapp_no: string; age: number;
         age_unit: string; gender: string; collection_point_id: number; panel_id: number;
         consultant_id: number; due_at: string; discount_percent: number; discount_amount?: number; paid: number;
-        discount_reason: string; cnic: string; email: string; address: string; ref_by: string;
+        discount_reason: string; cnic: string; email: string; address: string; ref_by: string; specimen?: string;
         home_sample_collection: number; home_sample_address: string; remarks: string;
         send_slip_on_whatsapp: number; print_lab_copy: number; passport: string; flight: string;
-        ward: string; tests: { test_id: number; test_name: string; charges: number; is_urgent: number }[];
+        ward: string; tests: { test_id: number; test_name: string; short_code?: string | null; charges: number; is_urgent: number; outsource_lab_id?: number | null }[];
       }>(`/cases/${encodeURIComponent(editCaseId)}`)
       .then((c) => {
         setPatientName(c.full_name); setPhone(formatPkPhone(c.phone || '')); setWhatsappNo(formatPkPhone(c.whatsapp_no || ''));
         setAge(String(c.age ?? '')); setAgeUnit(c.age_unit || 'Y'); setGender(c.gender || 'Male');
         setCollectionPointId(String(c.collection_point_id || '')); setPanelId(String(c.panel_id || ''));
         setConsultantId(String(c.consultant_id || ''));
+        let loadedDue = dueAt;
         if (c.due_at) {
           const d = new Date(c.due_at);
           if (!Number.isNaN(d.getTime())) {
             const pad = (n: number) => String(n).padStart(2, '0');
-            setDueAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
+            loadedDue = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+            setDueAt(loadedDue);
           }
         }
         const editTotal = c.tests.reduce((acc, t) => acc + Number(t.charges), 0);
@@ -153,7 +167,16 @@ export default function Booking() {
         setHomeSampleAddress(c.home_sample_address || ''); setRemarks(c.remarks || '');
         setSendSlip(c.send_slip_on_whatsapp === 1); setPrintLabCopy(c.print_lab_copy === 1);
         setPassport(c.passport || ''); setFlight(c.flight || ''); setWard(c.ward || 'OUTDOOR');
-        setSelected(c.tests.map((t) => ({ testId: t.test_id, name: t.test_name, price: Number(t.charges), isUrgent: t.is_urgent === 1 })));
+        setSpecimen(c.specimen || 'Taken in Lab');
+        setSelected(c.tests.map((t) => ({
+          testId: t.test_id,
+          name: t.test_name,
+          shortCode: t.short_code ?? null,
+          price: Number(t.charges),
+          isUrgent: t.is_urgent === 1,
+          dueAt: loadedDue,
+          outsourceLabId: t.outsource_lab_id ?? null,
+        })));
         setLoadedEdit(true);
       })
       .catch(() => setErrors(['Could not load the case to edit.']));
@@ -164,7 +187,7 @@ export default function Booking() {
     if (testQuery.trim().length < 1) { setTestResults([]); setPackageResults([]); return; }
     const t = setTimeout(() => {
       api
-        .get<{ tests: { id: number; name: string; price: number; pattern: string }[]; packages?: { id: number; name: string; totalPrice: number; tests: { id: number; name: string; price: number }[] }[] }>(`/tests/search?q=${encodeURIComponent(testQuery.trim())}`)
+        .get<{ tests: { id: number; name: string; shortCode?: string | null; price: number; pattern: string; department?: string | null }[]; packages?: { id: number; name: string; totalPrice: number; tests: { id: number; name: string; price: number }[] }[] }>(`/tests/search?q=${encodeURIComponent(testQuery.trim())}`)
         .then((d) => { setTestResults(d.tests); setPackageResults(d.packages ?? []); })
         .catch(() => { setTestResults([]); setPackageResults([]); });
     }, 200);
@@ -213,7 +236,7 @@ export default function Booking() {
     setPatientName(''); setPhone(''); setWhatsappNo(''); setAge(''); setAgeUnit('Y'); setGender('Male');
     setDueAt(defaultDueAt()); setSelected([]); setTestQuery(''); setCnic(''); setEmail(''); setAddress('');
     setRefBy(''); setHomeSample(false); setHomeSampleAddress(''); setRemarks(''); setSendSlip(false);
-    setPrintLabCopy(false); setPassport(''); setFlight(''); setWard('OUTDOOR'); setPatientPhoto('');
+    setPrintLabCopy(false); setPassport(''); setFlight(''); setWard('OUTDOOR'); setSpecimen('Taken in Lab'); setPatientPhoto('');
     setDiscountPercent(0); setDiscountAmount(0); setPaid(0); setPaymentMode('Cash'); setDiscountReason('');
     setErrors([]); setToast(''); setSaved(null);
     if (lookups) {
@@ -265,8 +288,14 @@ export default function Booking() {
       collectionPointId: collectionPointId ? Number(collectionPointId) : undefined,
       panelId: panelId ? Number(panelId) : undefined,
       consultantId: consultantId ? Number(consultantId) : undefined,
+      specimen,
       dueAt: parsedDue ? parsedDue.toISOString() : undefined,
-      tests: selected.map((t) => ({ testId: t.testId, isUrgent: t.isUrgent })),
+      tests: selected.map((t) => ({
+        testId: t.testId,
+        isUrgent: t.isUrgent,
+        price: t.price,
+        outsourceLabId: t.outsourceLabId || null,
+      })),
       discountPercent, paid, paymentMode, discountReason: discountReason.trim() || undefined,
       cnic: cnic.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined,
       refBy: refBy.trim() || undefined, homeSampleCollection: homeSample,
@@ -300,10 +329,31 @@ export default function Booking() {
     }
   }
 
-  const addTest = useCallback((t: { id: number; name: string; price: number }) => {
-    setSelected((prev) => (prev.some((s) => s.testId === t.id) ? prev : [...prev, { testId: t.id, name: t.name, price: Number(t.price), isUrgent: false }]));
-    setTestQuery(''); setTestResults([]);
-  }, []);
+  const addTest = useCallback((t: { id: number; name: string; shortCode?: string | null; price: number }) => {
+    setSelected((prev) => (prev.some((s) => s.testId === t.id) ? prev : [
+      ...prev,
+      { testId: t.id, name: t.name, shortCode: t.shortCode ?? null, price: Number(t.price), isUrgent: false, dueAt, outsourceLabId: null },
+    ]));
+    setTestQuery(''); setTestResults([]); setPackageResults([]);
+  }, [dueAt]);
+
+  function applyTestPanelSelection(chosen: CatalogTestItem[]) {
+    setSelected((prev) => {
+      const prevById = new Map(prev.map((s) => [s.testId, s]));
+      return chosen.map((t) => {
+        const existing = prevById.get(t.id);
+        return existing ?? {
+          testId: t.id,
+          name: t.name,
+          shortCode: t.shortCode ?? null,
+          price: Number(t.price),
+          isUrgent: false,
+          dueAt,
+          outsourceLabId: null,
+        };
+      });
+    });
+  }
 
   return (
     <div className="bk-page">
@@ -401,26 +451,46 @@ export default function Booking() {
                 <span>CNIC</span>
                 <input inputMode="numeric" value={cnic} onChange={(e) => setCnic(formatCnic(e.target.value))} placeholder="32203-1234567-8" maxLength={15} />
               </label>
-              <label className="bk-field">
+              <div className="bk-field">
                 <span>Consultant <em className="req">*</em></span>
-                <select value={consultantId} onChange={(e) => setConsultantId(e.target.value)} required>
-                  <option value="">Search consultant...</option>
-                  {lookups?.consultants.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </label>
+                <SearchableSelect
+                  value={consultantId}
+                  onChange={setConsultantId}
+                  options={(lookups?.consultants ?? []).map((c) => ({ value: String(c.id), label: c.name }))}
+                  placeholder="Search consultant..."
+                  searchPlaceholder="Type consultant name…"
+                  required
+                />
+              </div>
 
-              <label className="bk-field">
+              <div className="bk-field">
                 <span>Collection Point <em className="req">*</em></span>
-                <select value={collectionPointId} onChange={(e) => setCollectionPointId(e.target.value)} required>
-                  <option value="">Select collection point</option>
-                  {lookups?.collectionPoints.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </label>
-              <label className="bk-field">
+                <SearchableSelect
+                  value={collectionPointId}
+                  onChange={setCollectionPointId}
+                  options={(lookups?.collectionPoints ?? []).map((c) => ({ value: String(c.id), label: c.name }))}
+                  placeholder="Select collection point"
+                  searchPlaceholder="Type collection point…"
+                  required
+                />
+              </div>
+              <div className="bk-field">
                 <span>Panel <em className="req">*</em></span>
-                <select value={panelId} onChange={(e) => setPanelId(e.target.value)} required>
-                  <option value="">Select panel</option>
-                  {lookups?.panels.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                <SearchableSelect
+                  value={panelId}
+                  onChange={setPanelId}
+                  options={(lookups?.panels ?? []).map((p) => ({ value: String(p.id), label: p.name }))}
+                  placeholder="Select panel"
+                  searchPlaceholder="Type panel name…"
+                  required
+                />
+              </div>
+              <label className="bk-field">
+                <span>Specimen <em className="req">*</em></span>
+                <select value={specimen} onChange={(e) => setSpecimen(e.target.value)} required>
+                  <option value="Taken in Lab">Taken in Lab</option>
+                  <option value="Brought to Lab">Brought to Lab</option>
+                  <option value="Produced in Lab">Produced in Lab</option>
                 </select>
               </label>
               <label className="bk-field">
@@ -458,7 +528,22 @@ export default function Booking() {
                 ADDITIONAL INFO
               </span>
               <button type="button" className="bk-toggle-pill" onClick={() => setShowMore((s) => !s)}>
-                {showMore ? '˄ Show Less' : '˅ Show More'}
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ transform: showMore ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.16s ease' }}
+                  aria-hidden="true"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+                <span>{showMore ? 'Show Less' : 'Show More'}</span>
+                <span className="bk-toggle-plus" aria-hidden="true">{showMore ? '−' : '+'}</span>
               </button>
             </div>
 
@@ -527,6 +612,13 @@ export default function Booking() {
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
                 TEST SEARCH
               </span>
+              <button type="button" className="bk-open-panel-btn" onClick={() => setShowTestPanel(true)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+                Open Test Panel
+              </button>
             </div>
 
             <div className="bk-test-search-wrap">
@@ -543,8 +635,16 @@ export default function Booking() {
             {testResults.length > 0 && (
               <div className="lookup-results">
                 {testResults.map((t) => (
-                  <button key={t.id} type="button" className="lookup-result" onClick={() => addTest(t)}>
-                    {t.name} — Rs {money(t.price)} ({t.pattern})
+                  <button key={t.id} type="button" className="lookup-result bk-search-item" onClick={() => addTest(t)}>
+                    <span>
+                      {t.shortCode && <span className="bk-code-pill" style={{ marginRight: 8 }}>{t.shortCode}</span>}
+                      <strong>{t.name}</strong>
+                      {t.department && <span className="muted small" style={{ marginLeft: 8 }}>({t.department})</span>}
+                    </span>
+                    <span className="bk-search-meta">
+                      <span className="muted">{t.pattern}</span>
+                      <strong>Rs {money(t.price)}</strong>
+                    </span>
                   </button>
                 ))}
               </div>
@@ -561,7 +661,7 @@ export default function Booking() {
                         const next = [...prev];
                         for (const t of pkg.tests) {
                           if (!next.some((s) => s.testId === t.id)) {
-                            next.push({ testId: t.id, name: t.name, price: Number(t.price), isUrgent: false });
+                            next.push({ testId: t.id, name: t.name, price: Number(t.price), isUrgent: false, dueAt });
                           }
                         }
                         return next;
@@ -582,24 +682,78 @@ export default function Booking() {
               </div>
             ) : (
               <table className="table">
-                <thead><tr><th>Test</th><th>Charges</th><th>Discount</th><th>Net Bill</th><th>Due</th><th>Urgent</th><th>Remove</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Test Name</th>
+                    <th>Out Sourced To</th>
+                    <th>Due Date &amp; Time</th>
+                    <th style={{ textAlign: 'right' }}>Price</th>
+                    <th>Urgent</th>
+                    <th>Remove</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {selected.map((t) => {
-                    const disc = total > 0 ? Math.round(((t.price / total) * discountAmount) * 100) / 100 : 0;
-                    const testNet = Math.round((t.price - disc) * 100) / 100;
-                    const due = net > 0 ? Math.round(((testNet / net) * balance) * 100) / 100 : 0;
-                    return (
-                      <tr key={t.testId}>
-                        <td>{t.name}</td>
-                        <td>{money(t.price)}</td>
-                        <td>{money(disc)}</td>
-                        <td>{money(testNet)}</td>
-                        <td>{money(due)}</td>
-                        <td><input type="checkbox" checked={t.isUrgent} onChange={(e) => setSelected((prev) => prev.map((s) => (s.testId === t.testId ? { ...s, isUrgent: e.target.checked } : s)))} aria-label={`Urgent ${t.name}`} /></td>
-                        <td><button type="button" className="btn-outline" onClick={() => setSelected((prev) => prev.filter((s) => s.testId !== t.testId))}>Remove</button></td>
-                      </tr>
-                    );
-                  })}
+                  {selected.map((t) => (
+                    <tr key={t.testId}>
+                      <td><span className="muted small">{t.shortCode || t.testId}</span></td>
+                      <td><strong>{t.name}</strong></td>
+                      <td>
+                        <select
+                          className="bk-outsource-select"
+                          value={t.outsourceLabId ? String(t.outsourceLabId) : ''}
+                          onChange={(e) => {
+                            const val = e.target.value ? Number(e.target.value) : null;
+                            setSelected((prev) => prev.map((s) => (s.testId === t.testId ? { ...s, outsourceLabId: val } : s)));
+                          }}
+                          aria-label={`Outsource lab for ${t.name}`}
+                        >
+                          <option value="">In-House (Lab)</option>
+                          {(lookups?.outsourceLabs ?? []).map((ol) => (
+                            <option key={ol.id} value={ol.id}>{ol.name}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <DateTimePicker
+                          compact
+                          value={t.dueAt}
+                          onChange={(val) => setSelected((prev) => prev.map((s) => (s.testId === t.testId ? { ...s, dueAt: val } : s)))}
+                        />
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <input
+                          type="number"
+                          min={0}
+                          step="1"
+                          className="bk-price-input"
+                          value={t.price}
+                          onChange={(e) => {
+                            const nextPrice = Math.max(0, Number(e.target.value) || 0);
+                            setSelected((prev) => prev.map((s) => (s.testId === t.testId ? { ...s, price: nextPrice } : s)));
+                          }}
+                          aria-label={`Price for ${t.name}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={t.isUrgent}
+                          onChange={(e) => setSelected((prev) => prev.map((s) => (s.testId === t.testId ? { ...s, isUrgent: e.target.checked } : s)))}
+                          aria-label={`Urgent ${t.name}`}
+                        />
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-outline"
+                          onClick={() => setSelected((prev) => prev.filter((s) => s.testId !== t.testId))}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             )}
@@ -708,6 +862,13 @@ export default function Booking() {
             </div>
           </div>
         </div>
+      )}
+      {showTestPanel && (
+        <TestPanelModal
+          selectedIds={new Set(selected.map((s) => s.testId))}
+          onApply={applyTestPanelSelection}
+          onClose={() => setShowTestPanel(false)}
+        />
       )}
     </div>
   );
