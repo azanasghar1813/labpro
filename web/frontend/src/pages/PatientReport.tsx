@@ -1,3 +1,4 @@
+import { BalanceNotice } from '../components/BalanceNotice';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api, downloadFile } from '../api';
@@ -161,7 +162,7 @@ export default function PatientReport() {
                 <span className={`status-pill ${publicReport.ready ? 'pill-ok' : 'pill-warn'}`}>
                   {publicReport.case.status}
                 </span>
-                {publicReport.ready && !publicReport.printBlockedReason && (
+                {publicReport.ready && (
                   <button
                     type="button"
                     className="btn-primary"
@@ -174,9 +175,7 @@ export default function PatientReport() {
               </div>
             </div>
 
-            {publicReport.printBlockedReason && (
-              <p className="warning" style={{ marginTop: 12 }}>{publicReport.printBlockedReason}</p>
-            )}
+            <BalanceNotice balance={publicReport.case.balance} />
 
             {!publicReport.ready ? (
               <div className="ar-empty-box" style={{ marginTop: 12 }}>

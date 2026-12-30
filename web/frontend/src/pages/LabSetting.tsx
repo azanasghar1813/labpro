@@ -19,14 +19,14 @@ interface LabForm {
   address: string; timing: string; printFooter: string; logoUrl: string | null;
   resultWhatsappEnable: boolean; receptionWhatsappEnable: boolean;
   skipVerification: boolean; sameDayReportHours: number;
-  operatorDiscountLimit: number; allowPrintWithBalance: boolean;
+  operatorDiscountLimit: number;
   sendMessageToOwner: boolean; sendMessageToConsultant: boolean;
   welcomeMessage: string; reportReadyMessage: string;
   defaultSlipTemplate: number; defaultReportTemplate: number;
   showHeader: boolean; showFooter: boolean; showSignature: boolean; showContactInfo: boolean;
   marginTop: number; marginBottom: number; marginLeft: number; marginRight: number;
   headerHeight: number; footerHeight: number; reportFont: string; reportFontSize: number;
-  printWithBalance: boolean; showBarcode: boolean; defaultPanelId: number | null;
+  showBarcode: boolean; defaultPanelId: number | null;
   thermalSlip: boolean; enablePhlebotomy: boolean;
 }
 
@@ -74,7 +74,6 @@ export default function LabSetting() {
         skip_verification: form.skipVerification,
         same_day_report_hours: form.sameDayReportHours,
         operator_discount_limit: form.operatorDiscountLimit,
-        allow_print_with_balance: form.allowPrintWithBalance,
         send_message_to_owner: form.sendMessageToOwner,
         send_message_to_consultant: form.sendMessageToConsultant,
         welcome_message: form.welcomeMessage, report_ready_message: form.reportReadyMessage,
@@ -86,7 +85,7 @@ export default function LabSetting() {
         margin_left: form.marginLeft, margin_right: form.marginRight,
         header_height: form.headerHeight, footer_height: form.footerHeight,
         report_font: form.reportFont, report_font_size: form.reportFontSize,
-        print_with_balance: form.printWithBalance, show_barcode: form.showBarcode,
+        show_barcode: form.showBarcode,
         default_panel_id: form.defaultPanelId, thermal_slip: form.thermalSlip,
         enable_phlebotomy: form.enablePhlebotomy,
       });
@@ -181,7 +180,7 @@ export default function LabSetting() {
             <label>Operator Discount Limit (%)
               <input type="number" min={0} max={100} step="0.01" value={form.operatorDiscountLimit ?? 100} onChange={(e) => setF({ operatorDiscountLimit: Number(e.target.value) })} />
             </label>
-            <label className="checkbox-row"><input type="checkbox" checked={form.allowPrintWithBalance} onChange={(e) => setF({ allowPrintWithBalance: e.target.checked })} /> Allow Print With Balance</label>
+            <small>Unpaid balances show a reminder. Printing stays available.</small>
             <label className="checkbox-row"><input type="checkbox" checked={form.sendMessageToOwner} onChange={(e) => setF({ sendMessageToOwner: e.target.checked })} /> Send Message To Owner</label>
             <label className="checkbox-row"><input type="checkbox" checked={form.sendMessageToConsultant} onChange={(e) => setF({ sendMessageToConsultant: e.target.checked })} /> Send Message To Consultant</label>
           </div>
@@ -235,7 +234,6 @@ export default function LabSetting() {
             <label className="checkbox-row"><input type="checkbox" checked={form.showFooter} onChange={(e) => setF({ showFooter: e.target.checked })} /> Show Footer</label>
             <label className="checkbox-row"><input type="checkbox" checked={form.showSignature} onChange={(e) => setF({ showSignature: e.target.checked })} /> Show Signature</label>
             <label className="checkbox-row"><input type="checkbox" checked={form.showContactInfo} onChange={(e) => setF({ showContactInfo: e.target.checked })} /> Show Contact Info</label>
-            <label className="checkbox-row"><input type="checkbox" checked={form.printWithBalance} onChange={(e) => setF({ printWithBalance: e.target.checked })} /> Print With Balance</label>
             <label className="checkbox-row"><input type="checkbox" checked={form.showBarcode} onChange={(e) => setF({ showBarcode: e.target.checked })} /> Show Barcode</label>
             <label>Margin Top (inches)
               <input type="number" min={0} step="0.1" value={form.marginTop} onChange={(e) => setF({ marginTop: Number(e.target.value) })} />

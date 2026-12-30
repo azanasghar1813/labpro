@@ -35,8 +35,8 @@ const { authenticate, loadPermissions, requirePermission, requireAnyPermission }
 
 const { released, visit } = require('../lib/workflow');
 const router = express.Router();
-function releaseBlock(lab,c) {
-  return released(c) ? printBlock(lab,c) : 'Report pending review or unavailable.';
+function releaseBlock(c) {
+  return released(c) ? null : 'Report pending review or unavailable.';
 }
 
 // Resolve a case by its public string case_id (for QR-code / online-report access).
@@ -105,7 +105,7 @@ router.get('/public/online-report/:caseId', async (req, res, next) => {
       });
     }
     const lab = await loadLab(c.lab_id);
-    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
+    if (releaseBlock(c)) return res.status(409).json({message:releaseBlock(c)});
     const tests = await loadCaseTests(c.id);
     res.json(await reportData(lab, c, tests, 'Online Portal'));
   } catch (err) { next(err); }
@@ -122,12 +122,10 @@ router.get('/public/online-report/:caseId/pdf', async (req, res, next) => {
       });
     }
     const lab = await loadLab(c.lab_id);
-    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
+    if (releaseBlock(c)) return res.status(409).json({message:releaseBlock(c)});
     const tests = await loadCaseTests(c.id);
     const data = await reportData(lab, c, tests, 'Online Portal');
     if (!data.ready) return res.status(400).json({ error: 'Bad Request', message: 'No Test Ready to Print' });
-    const blocked = printBlock(lab, c);
-    if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
     await sendReportPdf(res, data, c, req.query);
   } catch (err) { next(err); }
 });
@@ -194,7 +192,7 @@ function labSettings(lab) {
     showSignature: lab.show_signature !== 0,
     showContactInfo: lab.show_contact_info !== 0,
     showBarcode: lab.show_barcode !== 0,
-    printWithBalance: lab.print_with_balance !== 0,
+    printWithBalance: true,
     marginTop: lab.margin_top === null || lab.margin_top === undefined ? 0.5 : Number(lab.margin_top),
     marginBottom: lab.margin_bottom === null || lab.margin_bottom === undefined ? 0.5 : Number(lab.margin_bottom),
     marginLeft: lab.margin_left === null || lab.margin_left === undefined ? 0.5 : Number(lab.margin_left),
@@ -218,7 +216,7 @@ function labPublic(lab) {
 async function loadCaseTests(caseDbId) {
   const [tests] = await pool.query(
     `SELECT ct.id, ct.test_id, ct.charges, ct.discount, ct.net, ct.is_urgent,
-            ct.is_collected, ct.status, ct.result_value, ct.flag, ct.result_comments,
+            ct.is_collected, ct.sample_state, ct.status, ct.result_value, ct.flag, ct.result_comments,
             t.name AS test_name, t.report_heading, t.pattern, t.ref_min_female,t.ref_max_female,t.ref_min, t.ref_max,
             t.min_critical, t.max_critical, t.ref_units, d.name AS department
      FROM case_tests ct
@@ -228,16 +226,6 @@ async function loadCaseTests(caseDbId) {
     [caseDbId],
   );
   return tests;
-}
-
-// Print/Save-PDF gate (§7 item 7): when the lab setting
-// allow_print_with_balance is OFF and the case still has a balance,
-// printing and PDF download are blocked with a clear reason.
-function printBlock(lab, c) {
-  if (lab.allow_print_with_balance === 0 && Number(c.balance) > 0) {
-    return 'Printing is not allowed while a balance is outstanding. Please collect the due amount first (Lab Setting: Allow Print With Balance is OFF).';
-  }
-  return null;
 }
 
 async function slipData(lab, c, tests, operatorName) {
@@ -264,8 +252,8 @@ async function slipData(lab, c, tests, operatorName) {
     printedBy: operatorName || 'Admin',
     reportUrl: reportUrl(c.case_id),
     qrDataUrl,
-    allowPrintWithBalance: lab.allow_print_with_balance === 1,
-    printBlockedReason: printBlock(lab, c),
+    allowPrintWithBalance: true,
+    printBlockedReason: null,
     // Deliberately absent: the patient's online-report password. The slip
     // must never print it (§5 #16); access is via the QR link only.
   };
@@ -332,6 +320,27 @@ async function reportData(lab, c, tests, operatorName) {
       });
     }
   }
+  // Staff drafts never include signatures, patient links or verification text.
+  if (!released(c)) {
+    const steps = new Map(tests.map(t => {
+      let step;
+      if (t.sample_state === 'WAITING' && t.is_collected) step = 'Check collection record in Phlebotomy';
+      else if (t.sample_state === 'WAITING') step = 'Collect sample in Phlebotomy';
+      else if (t.sample_state === 'REJECTED') step = 'Recollect sample in Phlebotomy';
+      else if (t.sample_state === 'COLLECTED') step = 'Confirm receipt in Phlebotomy';
+      else if (t.sample_state !== 'RECEIVED' || !t.is_collected) step = 'Check sample in Phlebotomy';
+      else step = t.status === 'READY' ? 'Awaiting verification' : 'Complete result entry in Results';
+      return [t.id, step];
+    }));
+    return {
+      ready: false, draft: true, case: { caseId: c.case_id, balance: Number(c.balance) },
+      readyMessage: !tests.length ? 'No tests booked.' :
+        tests.every(t => steps.get(t.id) === 'Awaiting verification')
+          ? 'Review the saved results in Verification before release.'
+          : 'Complete the steps below before verification.',
+      tests: outTests.map(t => ({ ...t, nextStep: steps.get(t.id) })),
+    };
+  }
   const [signatures] = await pool.query(
     'SELECT id, slot_number, doctor_name, qualifications, position_in_report, is_active, signature_image_path FROM signatures WHERE lab_id = ? AND is_active = 1 AND doctor_name IS NOT NULL ORDER BY slot_number',
     [lab.id || 0],
@@ -372,8 +381,8 @@ async function reportData(lab, c, tests, operatorName) {
     qrDataUrl: await QRCode.toDataURL(reportUrl(c.case_id), { width: 180, margin: 1 }),
     ready: released(c) && anyResult,
     readyMessage: anyResult ? '' : 'No Test Ready to Print',
-    allowPrintWithBalance: lab.allow_print_with_balance === 1,
-    printBlockedReason: printBlock(lab, c),
+    allowPrintWithBalance: true,
+    printBlockedReason: null,
     footer: 'Electronically verified report. No signatures required, For DIAGNOSTIC purpose only, Not valid for legal purposes.',
   };
 }
@@ -500,8 +509,9 @@ router.get('/cases/:id/report', async (req, res, next) => {
   try {
     const c = req.user.kind === 'patient' ? await loadCasePublicByCaseId(req.params.id) : await loadCase(req.params.id, req.user.lab_id);
     if (!c || !canViewCaseReport(req,c)) return res.status(404).json({message:'Report unavailable.'});
+    const staffDraft = req.user.kind === 'operator' && c.status === 'PENDING' && !Number(c.is_verified);
+    if (!staffDraft && releaseBlock(c)) return res.status(409).json({message:releaseBlock(c)});
     const lab = await loadLab(c.lab_id);
-    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
     const tests = await loadCaseTests(c.id);
     res.json(await reportData(lab, c, tests, req.user.userid));
   } catch (err) { next(err); }
@@ -788,8 +798,6 @@ router.get('/cases/:id/slip.pdf', requirePermission('Search'), async (req, res, 
     const lab = await loadLab(req.user.lab_id);
     const c = await loadCase(req.params.id, req.user.lab_id);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
-    const blocked = printBlock(lab, c);
-    if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
     const tests = await loadCaseTests(c.id);
     const pdf = await buildSlipPdf(await slipData(lab, c, tests));
     res.setHeader('Content-Type', 'application/pdf');
@@ -806,12 +814,10 @@ router.get('/cases/:id/report.pdf', async (req, res, next) => {
     const c = req.user.kind === 'patient' ? await loadCasePublicByCaseId(req.params.id) : await loadCase(req.params.id, req.user.lab_id);
     if (!c || !canViewCaseReport(req,c)) return res.status(404).json({message:'Report unavailable.'});
     const lab = await loadLab(c.lab_id);
-    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
+    if (releaseBlock(c)) return res.status(409).json({message:releaseBlock(c)});
     const tests = await loadCaseTests(c.id);
     const data = await reportData(lab, c, tests, req.user.userid);
     if (!data.ready) return res.status(400).json({ error: 'Bad Request', message: 'No Test Ready to Print' });
-    const blocked = printBlock(lab, c);
-    if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
     await sendReportPdf(res, data, c, req.query);
   } catch (err) { next(err); }
 });
@@ -833,9 +839,7 @@ router.post('/cases/:id/print', requireAnyPermission('Search', 'Result Entry', '
     const lab = await loadLab(req.user.lab_id);
     const c = await loadCase(req.params.id, req.user.lab_id);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
-    const blocked = printBlock(lab, c);
-    if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
-    if (kind === 'report' && releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
+    if (kind === 'report' && releaseBlock(c)) return res.status(409).json({message:releaseBlock(c)});
     const tests = await loadCaseTests(c.id);
     let pdf;
     if (kind === 'report') {
@@ -896,7 +900,7 @@ router.post('/cases/:id/whatsapp', requireAnyPermission('Search', 'Result Entry'
     const lab = await loadLab(req.user.lab_id);
     const c = await loadCase(req.params.id, req.user.lab_id);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
-    if (kind === 'report' && releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
+    if (kind === 'report' && releaseBlock(c)) return res.status(409).json({message:releaseBlock(c)});
     const agent = await probeAgent('http://127.0.0.1:3001/status');
     if (!agent.installed) {
       return res.status(503).json({ error: 'Service Unavailable', message: 'Agent not installed, Please install agent to send via WhatsApp', agentInstalled: false });

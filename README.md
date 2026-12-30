@@ -127,7 +127,7 @@ record: `docs/PHASE6-CHECKLIST.md` (§1–§13).
   save and persist — Lab tab (Lab Name, Slogan, Email, Phone, Website,
   Address, Timing, Print Footer, Logo Upload (PNG/JPG max 2 MB, shown
   in the dashboard banner and slip/report headers), all toggles incl.
-  Skip Verification / Allow Print With Balance, Same Day Report Hours,
+  Skip Verification, Same Day Report Hours,
   Operator Discount Limit, Welcome + Report Ready message templates with
   {patient_name} {age_gender} {total_bill} {discount} {net_bill} {paid}
   {balance} {report_link} placeholders); Slip tab (Default Slip Template

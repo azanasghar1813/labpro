@@ -306,7 +306,7 @@ export default function Results() {
                                 type="button"
                                 className="btn-outline"
                                 onClick={() => setReportCaseId(c.case_id)}
-                                title={c.status === 'READY' || c.status === 'VERIFIED' || c.status === 'PRINTED' ? 'Report Preview' : 'No Test Ready to Print'}
+                                title={c.status === 'PENDING' ? 'View draft and next steps' : 'Report Preview'}
                               >
                                 Report Preview
                               </button>

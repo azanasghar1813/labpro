@@ -168,7 +168,7 @@ public network would expose sessions.
    disable or delete the demo accounts.
 2. **Set a real `JWT_SECRET`** and `NODE_ENV=production`.
 3. **Brand the lab** — `/lab-setting`: lab name, slogan, phone, address,
-   logo, message templates, Skip Verification / Allow Print With Balance.
+   logo, message templates, Skip Verification.
    Slips and reports read the lab name from the database at runtime.
 4. **Add your own tests/prices/operators** — `/test-setting`,
    `/test-prices`, `/operators`. The seed catalog is **127 generic standard

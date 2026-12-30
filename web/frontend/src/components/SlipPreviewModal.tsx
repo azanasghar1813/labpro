@@ -1,3 +1,4 @@
+import { BalanceNotice } from './BalanceNotice';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api, downloadFile, getActiveApiBase } from '../api';
@@ -180,7 +181,6 @@ export default function SlipPreviewModal({ caseId, onClose }: { caseId: string; 
   }
 
   async function doPrint() {
-    if (data?.printBlockedReason) { showResult(data.printBlockedReason, true); return; }
     setBusy(true); setNotice('');
     try {
       showResult(await printCase(caseId, 'slip'), false);
@@ -190,7 +190,6 @@ export default function SlipPreviewModal({ caseId, onClose }: { caseId: string; 
   }
 
   async function doDownload() {
-    if (data?.printBlockedReason) { showResult(data.printBlockedReason, true); return; }
     setBusy(true); setNotice('');
     try {
       await downloadFile(`/cases/${encodeURIComponent(caseId)}/slip.pdf`, `slip-${caseId}.pdf`);
@@ -239,7 +238,7 @@ export default function SlipPreviewModal({ caseId, onClose }: { caseId: string; 
               </svg>
               WhatsApp
             </button>
-            <button type="button" className="slip-act-btn is-green" disabled={!data || busy || !!data?.printBlockedReason} onClick={() => void doDownload()}>
+            <button type="button" className="slip-act-btn is-green" disabled={!data || busy} onClick={() => void doDownload()}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
               </svg>
@@ -251,7 +250,7 @@ export default function SlipPreviewModal({ caseId, onClose }: { caseId: string; 
 
         {error && <p className="error">{error}</p>}
         {notice && <p className={noticeError ? 'error' : 'toast ok'} role="status">{notice}</p>}
-        {data?.printBlockedReason && <p className="warning">{data.printBlockedReason}</p>}
+        <BalanceNotice balance={data?.case.balance} />
 
         {showWhatsApp && data && (
           <WhatsAppBox caseId={caseId} kind="slip" phone={data.patient.whatsappNo || data.patient.phone || ''} onResult={showResult} />

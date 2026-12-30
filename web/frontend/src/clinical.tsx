@@ -130,8 +130,6 @@ export interface SlipData {
   printedBy?: string | null;
   reportUrl: string;
   qrDataUrl?: string;
-  allowPrintWithBalance: boolean;
-  printBlockedReason: string | null;
 }
 export interface ReportParameter { name: string; units?: string | null; refMin?: number | null; refMax?: number | null; value?: string | null; flag: string; comments?: string | null }
 export interface ReportTest { id: number; testId: number; name: string; department?: string | null; pattern: string; status: string; parameters: ReportParameter[] }
@@ -146,7 +144,6 @@ export interface ReportData {
   pathologist: { name?: string | null; qualifications?: string | null; state: string };
   printedBy: string; printedAt: string; reportUrl: string; qrDataUrl?: string;
   ready: boolean; readyMessage: string;
-  allowPrintWithBalance: boolean; printBlockedReason: string | null;
   footer: string;
 }
 export interface AgentStatus { whatsapp: { installed: boolean; detail?: string; connected?: boolean; configured?: boolean; reason?: string | null; version?: string | null }; printing: { installed: boolean; detail?: string; connected?: boolean; configured?: boolean; reason?: string | null; version?: string | null } }

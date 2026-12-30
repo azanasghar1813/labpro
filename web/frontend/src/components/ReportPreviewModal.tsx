@@ -1,3 +1,4 @@
+import { BalanceNotice } from './BalanceNotice';
 // Report Preview modal (§3.5): a full A4 report — test name heading,
 // patient name, age/gender, Case ID, MRN, all parameter values with units
 // and ranges, flags, signatures of the active doctors, the original's
@@ -9,12 +10,18 @@
 // the slip. Save PDF works with no agent running (server-side PDF).
 import { useEffect, useState } from 'react';
 import { ApiError, api, downloadFile } from '../api';
-import { type ReportData } from '../clinical';
+import { type ReportData, type ReportTest } from '../clinical';
 import { WhatsAppBox, printCase } from './AgentActions';
 import ReportSheet from './ReportSheet';
 
+type Preview = (ReportData & { draft?: false }) | {
+  draft: true; ready: false; readyMessage: string;
+  case: { caseId: string; balance: number };
+  tests: (ReportTest & { nextStep: string })[];
+};
+
 export default function ReportPreviewModal({ caseId, onClose }: { caseId: string; onClose: () => void }) {
-  const [data, setData] = useState<ReportData | null>(null);
+  const [data, setData] = useState<Preview | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeError, setNoticeError] = useState(false);
@@ -23,10 +30,13 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
   const [showStamps, setShowStamps] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    setData(null); setError(''); setShowWhatsApp(false); setNotice('');
     api
-      .get<ReportData>(`/cases/${encodeURIComponent(caseId)}/report`)
-      .then(setData)
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the report.'));
+      .get<Preview>(`/cases/${encodeURIComponent(caseId)}/report`)
+      .then(result => { if (active) setData(result); })
+      .catch((err) => { if (active) setError(err instanceof ApiError ? err.message : 'Could not load the report.'); });
+    return () => { active = false; };
   }, [caseId]);
 
   function showResult(message: string, isError: boolean) {
@@ -34,7 +44,6 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
   }
 
   async function doPrint() {
-    if (data?.printBlockedReason) { showResult(data.printBlockedReason, true); return; }
     setBusy(true); setNotice('');
     try { showResult(await printCase(caseId, 'report'), false); }
     catch (err) { showResult(err instanceof ApiError ? err.message : 'Printing failed.', true); }
@@ -42,8 +51,7 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
   }
 
   async function doSavePdf() {
-    if (data?.printBlockedReason) { showResult(data.printBlockedReason, true); return; }
-    if (!data) return;
+    if (!data?.ready) return;
     setBusy(true); setNotice('');
     try {
       const sh = data.lab.showHeader === false ? 0 : 1;
@@ -65,9 +73,21 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
         <h2>Report Preview — Case {caseId}</h2>
         {error && <p className="error">{error}</p>}
         {notice && <p className={noticeError ? 'error' : 'toast ok'} role="status">{notice}</p>}
-        {data?.printBlockedReason && <p className="warning">{data.printBlockedReason}</p>}
+        <BalanceNotice balance={data?.case.balance} />
         {!data && !error && <p>Loading report…</p>}
-        {data && !data.ready && <p className="warning">No Test Ready to Print</p>}
+        {data?.draft ? (
+          <section className="draft-preview">
+            <p role="status"><strong>Draft · Not verified</strong> — {data.readyMessage}</p>
+            {data.tests.map(test => (
+              <div key={test.id} style={{ padding: '10px 0', borderTop: '1px solid #94a3b855' }}>
+                <strong>{test.name}</strong> · {test.nextStep}
+                {test.parameters.map((p, i) => p.value != null && p.value !== '' && (
+                  <div key={i}>{p.name} — {p.value} {p.units} {p.flag}</div>
+                ))}
+              </div>
+            ))}
+          </section>
+        ) : data && !data.ready && <p role="status">{data.readyMessage}</p>}
         {data && data.ready && (
           <div className="report-preview">
             <div className="report-options">
@@ -82,7 +102,7 @@ export default function ReportPreviewModal({ caseId, onClose }: { caseId: string
         <div className="form-actions">
           <button type="button" className="btn-primary" disabled={!data || !data.ready || busy} onClick={() => void doPrint()}>Print</button>
           <button type="button" className="btn-outline" disabled={!data || !data.ready} onClick={() => setShowWhatsApp((s) => !s)}>WhatsApp</button>
-          <button type="button" className="btn-outline" disabled={!data || !data.ready || busy || !!data?.printBlockedReason} onClick={() => void doSavePdf()}>Save PDF</button>
+          <button type="button" className="btn-outline" disabled={!data || !data.ready || busy} onClick={() => void doSavePdf()}>Save PDF</button>
           <button type="button" className="btn-outline" onClick={onClose}>Close</button>
         </div>
         {showWhatsApp && data && data.ready && (
