@@ -33,7 +33,11 @@ const config = require('../config');
 const { pool } = require('../db');
 const { authenticate, loadPermissions, requirePermission, requireAnyPermission } = require('../middleware/auth');
 
+const { released, visit } = require('../lib/workflow');
 const router = express.Router();
+function releaseBlock(lab,c) {
+  return released(c) ? printBlock(lab,c) : 'Report pending review or unavailable.';
+}
 
 // Resolve a case by its public string case_id (for QR-code / online-report access).
 async function loadCasePublicByCaseId(caseId) {
@@ -52,7 +56,7 @@ async function loadCasePublicByCaseId(caseId) {
      LIMIT 1`,
     [String(caseId || '').trim()],
   );
-  return rows[0] || null;
+  return visit(rows[0]) || null;
 }
 
 async function sendReportPdf(res, data, c, query) {
@@ -101,6 +105,7 @@ router.get('/public/online-report/:caseId', async (req, res, next) => {
       });
     }
     const lab = await loadLab(c.lab_id);
+    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
     const tests = await loadCaseTests(c.id);
     res.json(await reportData(lab, c, tests, 'Online Portal'));
   } catch (err) { next(err); }
@@ -117,6 +122,7 @@ router.get('/public/online-report/:caseId/pdf', async (req, res, next) => {
       });
     }
     const lab = await loadLab(c.lab_id);
+    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
     const tests = await loadCaseTests(c.id);
     const data = await reportData(lab, c, tests, 'Online Portal');
     if (!data.ready) return res.status(400).json({ error: 'Bad Request', message: 'No Test Ready to Print' });
@@ -169,7 +175,7 @@ async function loadCase(param, labId) {
      WHERE (c.id = ? OR c.case_id = ?) AND c.lab_id = ?`,
     [param, param, labId],
   );
-  return rows[0] || null;
+  return visit(rows[0]) || null;
 }
 
 async function loadLab(labId) {
@@ -213,7 +219,7 @@ async function loadCaseTests(caseDbId) {
   const [tests] = await pool.query(
     `SELECT ct.id, ct.test_id, ct.charges, ct.discount, ct.net, ct.is_urgent,
             ct.is_collected, ct.status, ct.result_value, ct.flag, ct.result_comments,
-            t.name AS test_name, t.report_heading, t.pattern, t.ref_min, t.ref_max,
+            t.name AS test_name, t.report_heading, t.pattern, t.ref_min_female,t.ref_max_female,t.ref_min, t.ref_max,
             t.min_critical, t.max_critical, t.ref_units, d.name AS department
      FROM case_tests ct
      JOIN tests t ON t.id = ct.test_id
@@ -278,7 +284,7 @@ async function reportData(lab, c, tests, operatorName) {
     let handledCollection = false;
     if (t.pattern === 'Collection') {
       const [params] = await pool.query(
-        `SELECT st.id, st.name, st.units, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
+        `SELECT st.id, st.name, st.units, st.ref_min_female, st.ref_max_female, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
                 st.printable_range, st.display_number, r.result_value, r.flag, r.comments
          FROM sub_tests st
          LEFT JOIN case_results r ON r.sub_test_id = st.id AND r.case_test_id = ?
@@ -287,6 +293,15 @@ async function reportData(lab, c, tests, operatorName) {
       );
       if (params.length > 0) {
         handledCollection = true;
+        if (c.gender === 'Female') {
+          for (const p of params) {
+            if (p.ref_min_female != null || p.ref_max_female != null) {
+              p.ref_min = p.ref_min_female ?? p.ref_min;
+              p.ref_max = p.ref_max_female ?? p.ref_max;
+              p.printable_range = null;
+            }
+          }
+        }
         const rows = params.map((p) => ({
           name: p.name, units: p.units, refMin: p.ref_min === null ? null : Number(p.ref_min),
           refMax: p.ref_max === null ? null : Number(p.ref_max),
@@ -301,6 +316,10 @@ async function reportData(lab, c, tests, operatorName) {
       }
     }
     if (!handledCollection) {
+      if (c.gender==='Female') {
+        t.ref_min=t.ref_min_female ?? t.ref_min;
+        t.ref_max=t.ref_max_female ?? t.ref_max;
+      }
       if (t.result_value !== null && t.result_value !== '') anyResult = true;
       outTests.push({
         id: t.id, testId: t.test_id, name: t.report_heading || t.test_name, department: t.department,
@@ -351,7 +370,7 @@ async function reportData(lab, c, tests, operatorName) {
     printedBy: operatorName || 'Admin',
     reportUrl: reportUrl(c.case_id),
     qrDataUrl: await QRCode.toDataURL(reportUrl(c.case_id), { width: 180, margin: 1 }),
-    ready: anyResult,
+    ready: released(c) && anyResult,
     readyMessage: anyResult ? '' : 'No Test Ready to Print',
     allowPrintWithBalance: lab.allow_print_with_balance === 1,
     printBlockedReason: printBlock(lab, c),
@@ -479,12 +498,10 @@ function canViewCaseReport(req, c) {
 // Accessible by staff (Result Entry / Reports) and by a logged-in Patient for their own cases.
 router.get('/cases/:id/report', async (req, res, next) => {
   try {
-    const lab = await loadLab(req.user.lab_id);
-    const c = await loadCase(req.params.id, req.user.lab_id);
-    if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
-    if (!canViewCaseReport(req, c)) {
-      return res.status(403).json({ error: 'Forbidden', message: 'You do not have permission to view this report.' });
-    }
+    const c = req.user.kind === 'patient' ? await loadCasePublicByCaseId(req.params.id) : await loadCase(req.params.id, req.user.lab_id);
+    if (!c || !canViewCaseReport(req,c)) return res.status(404).json({message:'Report unavailable.'});
+    const lab = await loadLab(c.lab_id);
+    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
     const tests = await loadCaseTests(c.id);
     res.json(await reportData(lab, c, tests, req.user.userid));
   } catch (err) { next(err); }
@@ -786,12 +803,10 @@ router.get('/cases/:id/slip.pdf', requirePermission('Search'), async (req, res, 
 // Query: showHeader=1, showFooter=1, showStamps=0/1, showHistory=1.
 router.get('/cases/:id/report.pdf', async (req, res, next) => {
   try {
-    const lab = await loadLab(req.user.lab_id);
-    const c = await loadCase(req.params.id, req.user.lab_id);
-    if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
-    if (!canViewCaseReport(req, c)) {
-      return res.status(403).json({ error: 'Forbidden', message: 'You do not have permission to download this report.' });
-    }
+    const c = req.user.kind === 'patient' ? await loadCasePublicByCaseId(req.params.id) : await loadCase(req.params.id, req.user.lab_id);
+    if (!c || !canViewCaseReport(req,c)) return res.status(404).json({message:'Report unavailable.'});
+    const lab = await loadLab(c.lab_id);
+    if (releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
     const tests = await loadCaseTests(c.id);
     const data = await reportData(lab, c, tests, req.user.userid);
     if (!data.ready) return res.status(400).json({ error: 'Bad Request', message: 'No Test Ready to Print' });
@@ -820,6 +835,7 @@ router.post('/cases/:id/print', requireAnyPermission('Search', 'Result Entry', '
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
     const blocked = printBlock(lab, c);
     if (blocked) return res.status(403).json({ error: 'Forbidden', message: blocked });
+    if (kind === 'report' && releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
     const tests = await loadCaseTests(c.id);
     let pdf;
     if (kind === 'report') {
@@ -876,10 +892,11 @@ router.post('/cases/:id/print', requireAnyPermission('Search', 'Result Entry', '
 router.post('/cases/:id/whatsapp', requireAnyPermission('Search', 'Result Entry', 'Reports'), async (req, res, next) => {
   try {
     const kind = req.body?.kind === 'report' ? 'report' : 'slip';
-    const action = req.body?.action === 'link' ? 'link' : 'pdf';
+    if (req.body?.action === 'pdf') return bad(res,'Use the report link or download the released PDF.');
     const lab = await loadLab(req.user.lab_id);
     const c = await loadCase(req.params.id, req.user.lab_id);
     if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
+    if (kind === 'report' && releaseBlock(lab,c)) return res.status(409).json({message:releaseBlock(lab,c)});
     const agent = await probeAgent('http://127.0.0.1:3001/status');
     if (!agent.installed) {
       return res.status(503).json({ error: 'Service Unavailable', message: 'Agent not installed, Please install agent to send via WhatsApp', agentInstalled: false });
@@ -894,24 +911,6 @@ router.post('/cases/:id/whatsapp', requireAnyPermission('Search', 'Result Entry'
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
       const body = { phone, message };
-      if (action === 'pdf') {
-        // The dispatcher's /render turns HTML into a PDF on the agent
-        // machine; its path is then attached to the /send call when the
-        // agent returns one. If /render is unavailable the link is sent
-        // instead and the response says so honestly.
-        const html = `<html><body><h1>${lab.name || 'Lab'}</h1><p>Case ${c.case_id} — ${c.full_name}</p><p>View online: ${link}</p></body></html>`;
-        const renderRes = await fetch('http://127.0.0.1:3001/render', {
-          method: 'POST', signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ html, isSlip: kind === 'slip' }),
-        });
-        if (renderRes.ok) {
-          const rendered = await renderRes.json().catch(() => ({}));
-          if (rendered.savedPath || rendered.path || rendered.filePath || rendered.mediaPath) {
-            body.mediaPath = rendered.savedPath || rendered.path || rendered.filePath || rendered.mediaPath;
-          }
-        }
-      }
       const r = await fetch('http://127.0.0.1:3001/send', {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },

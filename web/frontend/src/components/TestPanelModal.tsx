@@ -8,31 +8,42 @@ export interface CatalogTestItem {
   shortCode?: string | null;
   price: number;
   pattern: string;
+  specimen?: string | null;
+  container?: string | null;
+  parameters?: string[];
   department?: string | null;
 }
 
 interface TestPanelModalProps {
+  rates: Map<number,number>;
+  packagePrices: Map<number,number>;
+  initialQuery: string;
+  lockedIds: Set<number>;
   selectedIds: Set<number>;
   onApply: (checkedTests: CatalogTestItem[]) => void;
   onClose: () => void;
 }
 
-export default function TestPanelModal({ selectedIds, onApply, onClose }: TestPanelModalProps) {
+function cbc(t: CatalogTestItem) {
+  return ['cbc','complete blood count (cbc)','cbc (dengue)'].includes(t.name.toLowerCase());
+}
+export default function TestPanelModal({ rates, packagePrices, initialQuery, lockedIds, selectedIds, onApply, onClose }: TestPanelModalProps) {
   const [catalog, setCatalog] = useState<CatalogTestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [checked, setChecked] = useState<Set<number>>(() => new Set(selectedIds));
 
   useEffect(() => {
+    const opener = document.activeElement;
     let cancelled = false;
     api
       .get<{ tests: CatalogTestItem[] }>('/tests/search?all=1')
       .then((d) => { if (!cancelled) setCatalog(d.tests || []); })
       .catch(() => { if (!cancelled) setError('Could not load available tests.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; if (opener instanceof HTMLElement) opener.focus(); };
   }, []);
 
   useEffect(() => {
@@ -57,24 +68,36 @@ export default function TestPanelModal({ selectedIds, onApply, onClose }: TestPa
       if (deptFilter !== 'ALL' && (t.department || '') !== deptFilter) return false;
       if (!q) return true;
       return (
-        t.name.toLowerCase().includes(q)
+        String(t.id) === q || t.name.toLowerCase().includes(q)
         || (t.shortCode || '').toLowerCase().includes(q)
         || (t.department || '').toLowerCase().includes(q)
       );
     });
   }, [catalog, deptFilter, query]);
 
+  const price = (t:CatalogTestItem) => packagePrices.get(t.id) ?? rates.get(t.id) ?? Number(t.price);
+  const family = catalog.filter(cbc);
+  const fixedCbc = family.some(t=>lockedIds.has(t.id));
+  const chosen = catalog.filter(t=>checked.has(t.id));
+  const missing = Array.from(selectedIds).some(id=>!catalog.some(t=>t.id===id));
+  const blocked = loading || !!error || missing || chosen.filter(cbc).length>1 ||
+    (!!initialQuery && !chosen.some(cbc));
   function toggleOne(id: number) {
+    const isCbc = family.some(t=>t.id===id);
+    if (lockedIds.has(id) || (isCbc && fixedCbc)) return;
     setChecked((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else {
+        if (isCbc) family.forEach(t=>next.delete(t.id));
+        next.add(id);
+      }
       return next;
     });
   }
 
   function handleApply() {
-    const chosen = catalog.filter((t) => checked.has(t.id));
+    if (blocked) return;
     onApply(chosen);
     onClose();
   }
@@ -90,9 +113,9 @@ export default function TestPanelModal({ selectedIds, onApply, onClose }: TestPa
       <div className="modal modal-wide tpm-modal">
         <div className="tpm-head">
           <div>
-            <h2 style={{ margin: 0 }}>Test Panel — All Available Tests</h2>
+            <h2 style={{ margin: 0 }}>{initialQuery ? 'Confirm CBC order' : 'Choose tests'}</h2>
             <p className="muted small" style={{ margin: '2px 0 0' }}>
-              Tick the checkboxes to select multiple tests and click Apply.
+              {initialQuery ? 'Match the exact order. Selecting another CBC replaces the previous choice.' : 'Review the sample and price. Package items are locked.'}
             </p>
           </div>
           <button type="button" className="btn-outline" onClick={onClose} aria-label="Close">✕</button>
@@ -118,6 +141,7 @@ export default function TestPanelModal({ selectedIds, onApply, onClose }: TestPa
           </select>
         </div>
 
+        {missing && !loading && !error && <p role="alert">A selected test is unavailable. Review the booking before continuing.</p>}
         {error && <p className="error">{error}</p>}
 
         <div className="tpm-list-wrap">
@@ -148,16 +172,23 @@ export default function TestPanelModal({ selectedIds, onApply, onClose }: TestPa
                     >
                       <td onClick={(e) => e.stopPropagation()}>
                         <input
-                          type="checkbox"
+                          type={cbc(t) ? 'radio' : 'checkbox'}
+                          disabled={lockedIds.has(t.id) || (fixedCbc && cbc(t))}
                           checked={isTicked}
                           onChange={() => toggleOne(t.id)}
                           aria-label={`Select ${t.name}`}
                         />
                       </td>
-                      <td><span className="muted small">{t.shortCode || t.id}</span></td>
-                      <td><strong>{t.name}</strong></td>
+                      <td><span className="muted small">{t.shortCode || 'ID '+t.id}</span></td>
+                      <td><strong>{t.name}</strong>
+                        {t.specimen && <div className="muted">{t.specimen}{t.container && t.container!==t.specimen ? ' · '+t.container : ''}</div>}
+                        {!!t.parameters?.length && <details onClick={e=>e.stopPropagation()}>
+                          <summary>Included parameters ({t.parameters.length})</summary>
+                          <p>{t.parameters.join(' · ')}</p>
+                        </details>}
+                      </td>
                       <td><span className="muted small">{t.department || '—'}</span></td>
-                      <td style={{ textAlign: 'right' }}><strong>Rs {money(t.price)}</strong></td>
+                      <td style={{ textAlign: 'right' }}><strong>Rs {money(price(t))}</strong></td>
                     </tr>
                   );
                 })}
@@ -168,16 +199,16 @@ export default function TestPanelModal({ selectedIds, onApply, onClose }: TestPa
 
         <div className="tpm-footer">
           <div className="tpm-footer-left">
-            <span className="status-pill pill-ok">{checked.size} selected</span>
+            <span className="status-pill pill-ok">{checked.size} selected · Rs {money(chosen.reduce((sum,t)=>sum+price(t),0))}</span>
             {checked.size > 0 && (
-              <button type="button" className="btn-outline" onClick={() => setChecked(new Set())}>
+              <button type="button" className="btn-outline" onClick={() => {if(window.confirm('Clear individual tests?')) setChecked(new Set(lockedIds));}}>
                 Clear All
               </button>
             )}
           </div>
           <div className="tpm-footer-right">
             <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
-            <button type="button" className="btn-primary" onClick={handleApply}>
+            <button type="button" className="btn-primary" disabled={blocked} onClick={handleApply}>
               Apply Selected ({checked.size})
             </button>
           </div>

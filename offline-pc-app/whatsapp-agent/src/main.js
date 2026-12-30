@@ -26,7 +26,7 @@ async function renderPdf(html, pageSize) {
     show: false,
     width: 1200,
     height: 1600,
-    webPreferences: { offscreen: true, webSecurity: false, sandbox: false },
+    webPreferences: { offscreen: true, webSecurity: true, sandbox: true, javaScript: false },
   });
   try {
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);

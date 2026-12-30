@@ -323,11 +323,11 @@ export default function Results() {
                                 {c.tests.map((t) => (
                                   <tr key={t.id}>
                                     <td>{t.test_name}</td>
-                                    <td>{t.is_collected ? 'Yes' : 'No'}</td>
+                                    <td>{t.sample_state || (t.is_collected ? 'Yes' : 'No')}</td>
                                     <td>{t.is_urgent ? 'Yes' : 'No'}</td>
                                     <td>{t.status}</td>
                                     <td>
-                                      <button type="button" className="btn-primary" onClick={() => setEditingTestId(t.id)}>
+                                      <button type="button" className="btn-primary" disabled={c.status!=='PENDING' || !!c.is_verified || t.sample_state!=='RECEIVED'} onClick={() => setEditingTestId(t.id)}>
                                         Edit Test
                                       </button>
                                     </td>

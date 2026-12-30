@@ -30,15 +30,22 @@ const CASE_STATUSES = ['PENDING', 'READY', 'VERIFIED', 'PRINTED', 'CANCELLED'];
 // Money is DECIMAL in the schema; round to 2dp at every step so the
 // client-visible totals always add up exactly.
 const SPECIMEN_OPTIONS = ['Taken in Lab', 'Brought to Lab', 'Produced in Lab'];
-let specimenColumnEnsured = false;
-async function ensureCaseSpecimenColumn(queryable) {
-  if (specimenColumnEnsured) return;
-  try {
-    await queryable.query("ALTER TABLE cases ADD COLUMN specimen VARCHAR(64) NULL DEFAULT 'Taken in Lab'");
-  } catch (err) {
-    if (err?.code !== 'ER_DUP_FIELDNAME' && err?.errno !== 1060) throw err;
+const { validateLines, visit } = require('../lib/workflow');
+
+async function orderPrices(conn, labId, lines, catalog, panelId) {
+  if (panelId) {
+    const [rates] = await conn.query(
+      'SELECT r.test_id,r.price FROM panel_test_rates r JOIN panels p ON p.id=r.panel_id WHERE p.lab_id=? AND p.id=? AND r.is_authorized=1 AND r.test_id IN (?)',
+      [labId,panelId,catalog.map(t=>t.id)]);
+    const byId = new Map(rates.map(r=>[r.test_id,r.price]));
+    catalog = catalog.map(t=>({...t,price:byId.get(t.id) ?? t.price}));
   }
-  specimenColumnEnsured = true;
+  const ids = [...new Set(lines.filter(t => t.packageId).map(t => Number(t.packageId)))];
+  const [rows] = ids.length ? await conn.query(
+    `SELECT pt.package_id, pt.test_id, COALESCE(pt.price,t.price) AS price
+     FROM package_tests pt JOIN test_packages tp ON tp.id=pt.package_id
+     JOIN tests t ON t.id=pt.test_id WHERE tp.lab_id=? AND tp.is_active=1 AND pt.package_id IN (?)`, [labId, ids]) : [[]];
+  return validateLines(lines, catalog, rows);
 }
 
 function normalizeSpecimen(v) {
@@ -99,8 +106,8 @@ async function refreshCaseStatus(conn, caseDbId, labId, opts) {
   if (!cRow || cRow.status === 'CANCELLED') return 'CANCELLED';
   const [[counts]] = await conn.query(
     `SELECT COUNT(*) AS total,
-            SUM(CASE WHEN (pattern = 'Collection' AND ${COLLECTION_RESULTED})
-                      OR (pattern <> 'Collection' AND ct.result_value IS NOT NULL)
+            SUM(CASE WHEN ct.is_collected=1 AND ct.sample_state='RECEIVED' AND ((pattern = 'Collection' AND ${COLLECTION_RESULTED})
+                      OR (pattern <> 'Collection' AND ct.result_value IS NOT NULL))
                  THEN 1 ELSE 0 END) AS resulted
      FROM case_tests ct JOIN tests t ON t.id = ct.test_id WHERE ct.case_id = ?`,
     [caseDbId],
@@ -126,8 +133,8 @@ async function isAwaitingVerification(conn, caseDbId) {
   const [[row]] = await conn.query(
     `SELECT c.is_verified,
             COUNT(*) AS total,
-            SUM(CASE WHEN (t.pattern = 'Collection' AND ${COLLECTION_RESULTED})
-                      OR (t.pattern <> 'Collection' AND ct.result_value IS NOT NULL)
+            SUM(CASE WHEN ct.is_collected=1 AND ct.sample_state='RECEIVED' AND ((t.pattern = 'Collection' AND ${COLLECTION_RESULTED})
+                      OR (t.pattern <> 'Collection' AND ct.result_value IS NOT NULL))
                  THEN 1 ELSE 0 END) AS resulted
      FROM cases c
      JOIN case_tests ct ON ct.case_id = c.id
@@ -172,10 +179,10 @@ async function listCases(filters) {
   if (filters.verify && filters.verify !== 'All') where.push(filters.verify === 'Verified' ? 'c.is_verified = 1' : 'c.is_verified = 0');
 
   const [rows] = await pool.query(
-    `SELECT c.id, c.case_id, c.created_at, c.due_at, c.status, c.total, c.discount_percent,
+    `SELECT c.id, c.case_id, c.result_revision, c.created_at, c.due_at, c.status, c.total, c.discount_percent,
             c.discount_amount, c.discount_reason, c.net, c.paid, c.due_paid, c.balance,
             c.is_printed, c.is_verified, c.home_sample_collection, c.remarks, c.send_slip_on_whatsapp,
-            c.print_lab_copy, c.ref_by, c.signature_id,
+            c.print_lab_copy, c.ref_by, c.signature_id, c.visit_patient,
             p.id AS patient_id, p.mrn, p.patient_number, p.full_name, p.phone, p.whatsapp_no,
             p.age, p.age_unit, p.gender, p.cnic, p.email, p.address, p.passport, p.flight, p.ward,
             cp.name AS collection_point, pn.name AS panel, co.name AS consultant
@@ -192,7 +199,7 @@ async function listCases(filters) {
   const ids = rows.map((r) => r.id);
   const [tests] = await pool.query(
     `SELECT ct.id, ct.case_id, ct.test_id, t.name AS test_name, t.pattern, ct.charges,
-            ct.discount, ct.net, ct.is_urgent, ct.is_collected, ct.status,
+            ct.due_at, ct.package_id, ct.discount, ct.net, ct.is_urgent, ct.sample_state, ct.is_collected, ct.status,
             ct.result_value, ct.flag
      FROM case_tests ct JOIN tests t ON t.id = ct.test_id
      WHERE ct.case_id IN (${ids.map(() => '?').join(',')}) ORDER BY ct.id`,
@@ -203,7 +210,7 @@ async function listCases(filters) {
     if (!byCase.has(t.case_id)) byCase.set(t.case_id, []);
     byCase.get(t.case_id).push(t);
   }
-  return rows.map((r) => ({ ...r, tests: byCase.get(r.id) || [] }));
+  return rows.map((r) => ({ ...visit(r), tests: byCase.get(r.id) || [] }));
 }
 
 function parseListFilters(q, labId) {
@@ -260,7 +267,9 @@ router.get('/lookups', requireAnyPermission(...CLINICAL), async (req, res, next)
       'SELECT id, slot_number, doctor_name, qualifications, position_in_report, is_active FROM signatures WHERE lab_id = ? ORDER BY slot_number',
       [labId]);
     const [[lab]] = await pool.query('SELECT skip_verification, same_day_report_hours, default_panel_id FROM labs WHERE id = ?', [labId]);
-    res.json({ collectionPoints, panels, consultants, outsourceLabs, signatures, labSettings: lab || { skip_verification: 1, same_day_report_hours: 2 } });
+    const [panelRates] = await pool.query(
+      'SELECT r.panel_id,r.test_id,r.price FROM panel_test_rates r JOIN panels p ON p.id=r.panel_id WHERE p.lab_id=? AND r.is_authorized=1',[labId]);
+    res.json({ collectionPoints, panels, panelRates, consultants, outsourceLabs, signatures, labSettings: lab || { skip_verification: 1, same_day_report_hours: 2 } });
   } catch (err) { next(err); }
 });
 
@@ -273,8 +282,8 @@ router.get('/tests/search', requireAnyPermission(...CLINICAL), async (req, res, 
       `SELECT t.id, t.name, t.short_code AS shortCode, t.price, t.pattern, t.specimen, t.container, d.name AS department
        FROM tests t LEFT JOIN departments d ON d.id = t.department_id
        WHERE t.is_active = 1 AND (? = '' OR t.name LIKE ? OR t.short_code LIKE ? OR d.name LIKE ?)
-       ORDER BY t.name${fetchAll ? '' : ' LIMIT 40'}`,
-      [q, `%${q}%`, `%${q}%`, `%${q}%`],
+       ORDER BY (t.short_code = ? OR t.name = ?) DESC, t.name${fetchAll ? '' : ' LIMIT 40'}`,
+      [q, `%${q}%`, `%${q}%`, `%${q}%`, q, q],
     );
     // Active test packages matching the query: booking one adds all its
     // tests (Phase 3, §3.21 — the package picker fix).
@@ -296,6 +305,15 @@ router.get('/tests/search', requireAnyPermission(...CLINICAL), async (req, res, 
          WHERE pt.package_id = ? AND t.is_active = 1 ORDER BY t.name`, [pkg.id]);
       packages.push({ id: pkg.id, name: pkg.name, searchCode: pkg.search_code,
         totalPrice: Number(pkg.total_price), tests: ptests.map((t) => ({ id: t.id, name: t.name, price: Number(t.price) })) });
+    }
+    if (fetchAll || rows.some(t => /cbc/i.test(t.name))) {
+      const [parameters] = await pool.query('SELECT test_id,name FROM sub_tests WHERE printable=1 ORDER BY test_id,display_number');
+      const byTest = new Map();
+      for (const p of parameters) {
+        if (!byTest.has(p.test_id)) byTest.set(p.test_id, []);
+        byTest.get(p.test_id).push(p.name);
+      }
+      for (const t of rows) t.parameters = byTest.get(t.id) || [];
     }
     res.json({ tests: rows, packages });
   } catch (err) { next(err); }
@@ -381,13 +399,18 @@ router.get('/patients/lookup', requirePermission('Reception'), async (req, res, 
     if (!phone && !name) return bad(res, 'Provide a phone number or a name to search for.');
     const where = [];
     const params = [];
-    if (phone) { where.push('(phone LIKE ? OR whatsapp_no LIKE ?)'); params.push(`%${phone}%`, `%${phone}%`); }
-    if (name) { where.push('full_name LIKE ?'); params.push(`%${name}%`); }
+    if (phone) {
+      const digits = String(phone).replace(/\D/g,'').replace(/^(92|0)/,'');
+      if (digits.length<3) return bad(res,'Enter at least three phone digits.');
+      where.push("(REPLACE(REPLACE(phone,'-',''),' ','') LIKE ? OR REPLACE(REPLACE(whatsapp_no,'-',''),' ','') LIKE ?)");
+      params.push('%'+digits+'%', '%'+digits+'%');
+    }
+    if (name) { where.push('(full_name LIKE ? OR mrn=?)'); params.push(`%${name}%`, name); }
     const [rows] = await pool.query(
       `SELECT id, mrn, patient_number, full_name, phone, whatsapp_no, age, age_unit, gender,
               cnic, email, address, passport, flight, ward
-       FROM patients WHERE ${where.join(' AND ')} ORDER BY full_name LIMIT 20`,
-      params,
+       FROM patients p WHERE EXISTS (SELECT 1 FROM cases own WHERE own.patient_id=p.id AND own.lab_id=?) AND ${where.join(' AND ')} ORDER BY full_name LIMIT 20`,
+      [req.user.lab_id, ...params],
     );
     res.json({ patients: rows });
   } catch (err) { next(err); }
@@ -407,33 +430,39 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     if (!b.patientName || !String(b.patientName).trim()) errors.push('Patient Name is required.');
     if (!b.phone || !validPhone(b.phone)) errors.push('A valid Phone number is required (e.g. 0300-0000001).');
     if (b.whatsappNo && !validPhone(b.whatsappNo)) errors.push('WhatsApp No. is not a valid phone number.');
-    if (b.age === undefined || b.age === null || num(b.age) === null || num(b.age) <= 0) errors.push('Age is required and must be greater than 0.');
+    if (b.age === undefined || b.age === null || num(b.age) === null || !Number.isSafeInteger(Number(b.age)) || num(b.age) <= 0) errors.push('Age is required and must be greater than 0.');
     if (!['Y', 'M', 'D'].includes(b.ageUnit)) errors.push('Age Unit must be Y, M or D.');
     if (!['Male', 'Female'].includes(b.gender)) errors.push('Gender must be Male or Female.');
     if (!Array.isArray(b.tests) || b.tests.length === 0) errors.push('Select at least one test.');
     if (b.paymentMode && !PAYMENT_MODES.includes(b.paymentMode)) errors.push(`Payment mode must be one of: ${PAYMENT_MODES.join(', ')}.`);
     if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) errors.push('Email is not valid.');
+    if (b.tests?.length && Array.isArray(b.tests) && b.tests.some(t=>!t || !Number.isSafeInteger(Number(t.testId)) || Number(t.testId)<=0)) errors.push('Invalid test ID.');
+    if (b.paid != null && (num(b.paid) === null || Number(b.paid)<0)) errors.push('Invalid payment.');
     if (errors.length > 0) return bad(res, errors.join(' '));
 
     await conn.beginTransaction();
     const labId = req.user.lab_id;
 
+    // Serialize allocation of sequential MRNs and case numbers.
+    await conn.query('SELECT id FROM labs ORDER BY id FOR UPDATE');
+    if (b.bookingKey) {
+      const [[prior]] = await conn.query('SELECT case_id FROM cases WHERE lab_id=? AND booking_key=? FOR UPDATE', [labId,b.bookingKey]);
+      if (prior) { await conn.rollback(); return res.status(409).json({message:'Already booked as ' + prior.case_id + '. Open Search to review.'}); }
+    }
     // Test ids must exist; charges always come from the catalog price.
     const testIds = [...new Set(b.tests.map((t) => Number(t.testId)).filter(Boolean))];
+    if (!testIds.length || testIds.length !== b.tests.length) { await conn.rollback(); return bad(res, "Invalid or duplicate tests."); }
     const [catalog] = await conn.query(
       `SELECT id, name, price FROM tests WHERE id IN (${testIds.map(() => '?').join(',')}) AND is_active = 1`, testIds);
     if (catalog.length !== testIds.length) { await conn.rollback(); return bad(res, 'One or more selected tests do not exist.'); }
-    const priceById = new Map(catalog.map((t) => [t.id, Number(t.price)]));
-    const customPriceById = new Map();
-    const outsourceById = new Map();
-    for (const t of b.tests) {
-      const tid = Number(t.testId);
-      const cp = num(t.price);
-      if (cp !== null && cp >= 0) customPriceById.set(tid, round2(cp));
-      const olId = t.outsourceLabId ? Number(t.outsourceLabId) : null;
-      if (olId) outsourceById.set(tid, olId);
+    let charges;
+    try { charges = await orderPrices(conn, labId, b.tests, catalog,b.panelId); }
+    catch (err) { await conn.rollback(); return bad(res, err.message); }
+    const outsourceById = new Map(b.tests.filter(t => t.outsourceLabId).map(t => [Number(t.testId),Number(t.outsourceLabId)]));
+    for (const id of new Set(outsourceById.values())) {
+      const [[dest]] = await conn.query('SELECT id FROM outsource_labs WHERE id=? AND lab_id=? AND is_active=1',[id,labId]);
+      if (!dest) { await conn.rollback(); return bad(res, 'Choose an active outsource lab.'); }
     }
-    const charges = testIds.map((id) => (customPriceById.has(id) ? customPriceById.get(id) : priceById.get(id)));
     const billing = computeBilling(charges, b.discountPercent, b.paid);
     if (billing.paid > billing.net) { await conn.rollback(); return bad(res, 'Paid amount cannot be more than the Net Bill.'); }
     const [[labLimits]] = await conn.query('SELECT operator_discount_limit, same_day_report_hours FROM labs WHERE id = ?', [labId]);
@@ -458,9 +487,13 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
       return bad(res, 'Collection Point, Panel or Consultant does not belong to this lab.');
     }
 
-    // Returning patient: match on phone; update their details from the form.
     const phone = String(b.phone).trim();
-    const [existing] = await conn.query('SELECT id, mrn, patient_number FROM patients WHERE phone = ? ORDER BY id LIMIT 1', [phone]);
+    const [existing] = b.patientId ? await conn.query(
+      'SELECT id,mrn,patient_number,full_name FROM patients p WHERE p.id=? AND EXISTS (SELECT 1 FROM cases c WHERE c.patient_id=p.id AND c.lab_id=?) FOR UPDATE',
+      [b.patientId, labId]) : [[]];
+    if (b.patientId && (!existing.length || existing[0].full_name.trim() !== b.patientName.trim())) {
+      await conn.rollback(); return bad(res, 'Reconfirm the patient or choose New patient.');
+    }
     let patientId; let mrn; let patientNumber; let patientPassword = null;
     const patientFields = {
       full_name: String(b.patientName).trim(), phone, whatsapp_no: b.whatsappNo ? String(b.whatsappNo).trim() : null,
@@ -471,8 +504,6 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     };
     if (existing.length > 0) {
       patientId = existing[0].id; mrn = existing[0].mrn; patientNumber = existing[0].patient_number;
-      await conn.query('UPDATE patients SET ? WHERE id = ?', [patientFields, patientId]);
-      await writeOutbox(conn, 'patients', patientId, 'UPDATE', { mrn, full_name: patientFields.full_name, phone: patientFields.phone });
     } else {
       let nextMrn;
       if (config.offlineMrnOffset > 0) {
@@ -508,17 +539,17 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
     const datePrefix = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
     const prefix = `${datePrefix}${config.offlinePcCode}`;
     const caseFilterSql = config.offlinePcCode
-      ? 'SELECT MAX(case_id) AS m FROM cases WHERE case_id LIKE ?'
-      : "SELECT MAX(case_id) AS m FROM cases WHERE case_id LIKE ? AND case_id REGEXP '^[0-9]+$'";
+      ? `SELECT MAX(CAST(SUBSTRING(case_id, ${prefix.length + 1}) AS UNSIGNED)) AS m FROM cases WHERE case_id LIKE ?`
+      : `SELECT MAX(CAST(SUBSTRING(case_id, 9) AS UNSIGNED)) AS m FROM cases WHERE case_id LIKE ? AND case_id REGEXP '^[0-9]+$'`;
     const [[maxCase]] = await conn.query(caseFilterSql, [`${prefix}%`]);
-    const seq = maxCase?.m ? Number(String(maxCase.m).slice(prefix.length)) + 1 : 1;
+    const seq = maxCase?.m ? Number(maxCase.m) + 1 : 1;
     const caseId = `${prefix}${String(seq).padStart(2, '0')}`;
 
     const [[labRow]] = await conn.query('SELECT same_day_report_hours FROM labs WHERE id = ?', [labId]);
     const defaultHours = Number(labRow?.same_day_report_hours) > 0 ? Number(labRow.same_day_report_hours) : 2;
     const dueAt = b.dueAt ? new Date(b.dueAt) : new Date(Date.now() + defaultHours * 60 * 60 * 1000);
     if (Number.isNaN(dueAt.getTime())) { await conn.rollback(); return bad(res, 'Due Date & Time is not valid.'); }
-    await ensureCaseSpecimenColumn(conn);
+
     const specimen = normalizeSpecimen(b.specimen);
     const [caseIns] = await conn.query(
       `INSERT INTO cases (case_id, patient_id, collection_point_id, panel_id, consultant_id, lab_id,
@@ -533,6 +564,8 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
        b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null, specimen],
     );
     const caseDbId = caseIns.insertId;
+    const { photo, ...snapshot } = patientFields;
+    await conn.query('UPDATE cases SET booking_key=?,visit_patient=? WHERE id=?', [b.bookingKey || null, JSON.stringify(snapshot),caseDbId]);
     await writeOutbox(conn, 'cases', caseDbId, 'INSERT', {
       case_id: caseId, patient_id: patientId, status: 'PENDING',
       total: billing.total, net: billing.net, balance: billing.balance,
@@ -540,12 +573,7 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
 
     // Per-test rows: discount allocated in proportion to charges so the
     // per-test Discount column and the case totals always agree.
-    // Phlebotomy (Phase 5): when the lab's Enable Phlebotomy toggle is ON
-    // and this is a home sample collection, tests start UNCOLLECTED until
-    // the Phlebotomy screen marks them collected; otherwise they are
-    // collected immediately, as before.
-    const [[phlebLab]] = await conn.query('SELECT enable_phlebotomy FROM labs WHERE id = ?', [labId]);
-    const collectedAtBooking = phlebLab?.enable_phlebotomy === 1 && b.homeSampleCollection ? 0 : 1;
+    const collectedAtBooking = 0;
     const urgentById = new Map(b.tests.map((t) => [Number(t.testId), !!t.isUrgent]));
     for (let i = 0; i < testIds.length; i += 1) {
       const charge = charges[i];
@@ -555,6 +583,8 @@ router.post('/cases', requirePermission('Reception'), async (req, res, next) => 
          VALUES (?,?,?,?,?,?, ?, ?, 'PENDING')`,
         [caseDbId, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtBooking, outsourceById.get(testIds[i]) || null],
       );
+      await conn.query('UPDATE case_tests SET due_at=?, package_id=? WHERE id=?',
+        [b.tests[i].dueAt ? new Date(b.tests[i].dueAt) : dueAt,b.tests[i].packageId || null,ctIns.insertId]);
       await writeOutbox(conn, 'case_tests', ctIns.insertId, 'INSERT', {
         case_id: caseDbId, test_id: testIds[i], status: 'PENDING',
       });
@@ -604,17 +634,17 @@ router.get('/cases/:id', requirePermission('Search'), async (req, res, next) => 
     if (rows.length === 0) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
     const c = rows[0];
     const [tests] = await pool.query(
-      `SELECT ct.id, ct.test_id, t.name AS test_name, t.short_code, t.pattern, ct.charges, ct.discount,
-              ct.net, ct.is_urgent, ct.is_collected, ct.outsource_lab_id, ct.status, ct.result_value, ct.flag
+      `SELECT ct.id, ct.test_id, t.name AS test_name, t.short_code, t.pattern, t.price AS base_price, ct.charges, ct.discount,
+              ct.due_at, ct.package_id, ct.net, ct.is_urgent, ct.is_collected, ct.outsource_lab_id, ct.status, ct.result_value, ct.flag
        FROM case_tests ct JOIN tests t ON t.id = ct.test_id WHERE ct.case_id = ? ORDER BY ct.id`,
       [c.id],
     );
-    res.json({ ...c, tests });
+    res.json({ ...visit(c), tests });
   } catch (err) { next(err); }
 });
 
 // Edit a booking (§3.3 row action): same validation and billing as create;
-// tests not in the new list are removed with their results.
+// Preserve line identity. Clinical changes require a separate order.
 router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
@@ -622,19 +652,22 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     const errors = [];
     if (!b.patientName || !String(b.patientName).trim()) errors.push('Patient Name is required.');
     if (!b.phone || !validPhone(b.phone)) errors.push('A valid Phone number is required (e.g. 0300-0000001).');
-    if (b.age === undefined || num(b.age) === null || num(b.age) <= 0) errors.push('Age is required and must be greater than 0.');
+    if (!['Y','M','D'].includes(b.ageUnit) || !['Male','Female'].includes(b.gender)) errors.push('Check age unit and gender.');
+    if (b.age === undefined || num(b.age) === null || !Number.isSafeInteger(Number(b.age)) || num(b.age) <= 0) errors.push('Age is required and must be greater than 0.');
     if (!Array.isArray(b.tests) || b.tests.length === 0) errors.push('Select at least one test.');
     if (b.paymentMode !== undefined && b.paymentMode !== null && b.paymentMode !== '' && !PAYMENT_MODES.includes(b.paymentMode)) {
       errors.push(`Payment Mode must be one of: ${PAYMENT_MODES.join(', ')}.`);
     }
+    if (b.tests?.length && Array.isArray(b.tests) && b.tests.some(t=>!t || !Number.isSafeInteger(Number(t.testId)) || Number(t.testId)<=0)) errors.push('Invalid test ID.');
+    if (b.paid != null && (num(b.paid) === null || Number(b.paid)<0)) errors.push('Invalid payment.');
     if (errors.length > 0) return bad(res, errors.join(' '));
     await conn.beginTransaction();
     const [[c]] = await conn.query(
-      'SELECT c.id, c.case_id, c.patient_id, c.lab_id, c.status, c.due_paid, p.mrn, p.gender AS current_gender, p.age_unit AS current_age_unit FROM cases c JOIN patients p ON p.id = c.patient_id WHERE (c.id = ? OR c.case_id = ?) AND c.lab_id = ?',
+      'SELECT c.id, c.case_id, c.patient_id, c.lab_id, c.status, c.is_verified, c.paid, c.due_paid, p.full_name, p.mrn, p.gender AS current_gender, p.age_unit AS current_age_unit FROM cases c JOIN patients p ON p.id = c.patient_id WHERE (c.id = ? OR c.case_id = ?) AND c.lab_id = ? FOR UPDATE',
       [req.params.id, req.params.id, req.user.lab_id],
     );
     if (!c) { await conn.rollback(); return res.status(404).json({ error: 'Not Found', message: 'Case not found.' }); }
-    if (c.status === 'CANCELLED') { await conn.rollback(); return bad(res, 'A cancelled case cannot be edited.'); }
+    if (c.status === 'CANCELLED' || c.full_name.trim() !== b.patientName.trim()) { await conn.rollback(); return bad(res, 'This case is cancelled or patient identity was changed.'); }
 
     const dueAt = b.dueAt ? new Date(b.dueAt) : null;
     if (dueAt && Number.isNaN(dueAt.getTime())) {
@@ -655,22 +688,20 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     }
 
     const testIds = [...new Set(b.tests.map((t) => Number(t.testId)).filter(Boolean))];
-    const [catalog] = await conn.query(`SELECT id, price FROM tests WHERE id IN (${testIds.map(() => '?').join(',')}) AND is_active = 1`, testIds);
+    if (!testIds.length || testIds.length !== b.tests.length) { await conn.rollback(); return bad(res, "Invalid or duplicate tests."); }
+    const [catalog] = await conn.query(`SELECT id, name, price FROM tests WHERE id IN (${testIds.map(() => '?').join(',')}) AND is_active = 1`, testIds);
     if (catalog.length !== testIds.length) { await conn.rollback(); return bad(res, 'One or more selected tests do not exist.'); }
-    const priceById = new Map(catalog.map((t) => [t.id, Number(t.price)]));
-    const customPriceById = new Map();
-    const outsourceById = new Map();
-    for (const t of b.tests) {
-      const tid = Number(t.testId);
-      const cp = num(t.price);
-      if (cp !== null && cp >= 0) customPriceById.set(tid, round2(cp));
-      const olId = t.outsourceLabId ? Number(t.outsourceLabId) : null;
-      if (olId) outsourceById.set(tid, olId);
+    let charges;
+    try { charges = await orderPrices(conn, c.lab_id, b.tests, catalog,b.panelId); }
+    catch (err) { await conn.rollback(); return bad(res, err.message); }
+    const outsourceById = new Map(b.tests.filter(t => t.outsourceLabId).map(t => [Number(t.testId),Number(t.outsourceLabId)]));
+    for (const id of new Set(outsourceById.values())) {
+      const [[dest]] = await conn.query('SELECT id FROM outsource_labs WHERE id=? AND lab_id=? AND is_active=1',[id,c.lab_id]);
+      if (!dest) { await conn.rollback(); return bad(res, 'Choose an active outsource lab.'); }
     }
-    const charges = testIds.map((id) => (customPriceById.has(id) ? customPriceById.get(id) : priceById.get(id)));
     const billing = computeBilling(charges, b.discountPercent, b.paid);
     if (billing.paid > billing.net) { await conn.rollback(); return bad(res, 'Paid amount cannot be more than the Net Bill.'); }
-    const [[labLimits]] = await conn.query('SELECT operator_discount_limit, same_day_report_hours FROM labs WHERE id = ?', [labId]);
+    const [[labLimits]] = await conn.query('SELECT operator_discount_limit, same_day_report_hours FROM labs WHERE id = ?', [c.lab_id]);
     if (String(req.user.role || '').toUpperCase() !== 'ADMIN' && labLimits?.operator_discount_limit !== null && labLimits?.operator_discount_limit !== undefined) {
       const limit = Number(labLimits.operator_discount_limit);
       if (Number.isFinite(limit) && billing.discountPercent > limit) {
@@ -680,19 +711,18 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
     }
 
     const phone = String(b.phone).trim();
-    const nextAgeUnit = b.ageUnit || c.current_age_unit || 'Y';
-    const nextGender = b.gender || c.current_gender || 'Male';
-    await conn.query(
-      `UPDATE patients SET full_name = ?, phone = ?, whatsapp_no = ?, age = ?, age_unit = ?, gender = ?,
-         cnic = ?, email = ?, address = ?, passport = ?, flight = ?, ward = ?, photo = ? WHERE id = ?`,
-      [String(b.patientName).trim(), phone, b.whatsappNo || null, Math.trunc(num(b.age)), nextAgeUnit,
-       nextGender, b.cnic || null, b.email || null, b.address || null, b.passport || null,
-       b.flight || null, b.ward || 'OUTDOOR', b.patientPhoto || null, c.patient_id],
-    );
-    await writeOutbox(conn, 'patients', c.patient_id, 'UPDATE', {
-      mrn: c.mrn, full_name: String(b.patientName).trim(), phone,
-    });
-    await ensureCaseSpecimenColumn(conn);
+    const [original] = await conn.query('SELECT * FROM case_tests WHERE case_id=? FOR UPDATE',[c.id]);
+    if (c.status !== 'PENDING' || c.is_verified || original.some(t => t.is_collected || t.result_value != null) ||
+        original.length !== testIds.length || original.some(t => !testIds.includes(Number(t.test_id)))) {
+      await conn.rollback(); return bad(res,'Collected or resulted cases are locked. Test changes require a separate order.');
+    }
+    if (Number(c.paid) !== billing.paid || billing.net < billing.paid + Number(c.due_paid)) {
+      await conn.rollback(); return bad(res,'Use payment or refund actions to change received amounts.');
+    }
+    const snapshot = {full_name:b.patientName.trim(), phone, whatsapp_no:b.whatsappNo || null,
+      age:Number(b.age), age_unit:b.ageUnit || c.current_age_unit, gender:b.gender || c.current_gender,
+      cnic:b.cnic,email:b.email,address:b.address,passport:b.passport,flight:b.flight,ward:b.ward};
+    await conn.query('UPDATE cases SET visit_patient=? WHERE id=?',[JSON.stringify(snapshot),c.id]);
     const specimen = normalizeSpecimen(b.specimen);
     await conn.query(
       `UPDATE cases SET collection_point_id = ?, panel_id = ?, consultant_id = ?, due_at = ?,
@@ -707,39 +737,16 @@ router.put('/cases/:id', requirePermission('Reception'), async (req, res, next) 
        b.sendSlipOnWhatsapp ? 1 : 0, b.printLabCopy ? 1 : 0, b.refBy || null, specimen, c.id],
     );
     await writeCaseOutbox(conn, c.id, 'UPDATE');
-    // Replace the test list (results of removed tests are deleted by cascade).
-    const [oldTests] = await conn.query('SELECT id FROM case_tests WHERE case_id = ?', [c.id]);
-    for (const ot of oldTests) {
-      await writeOutbox(conn, 'case_tests', ot.id, 'DELETE', { case_id: c.id });
+    for (const [i,line] of b.tests.entries()) {
+      const originalLine = original.find(t => Number(t.test_id) === Number(line.testId));
+      const discount = billing.total ? round2(charges[i] * billing.discountAmount / billing.total) : 0;
+      await conn.query('UPDATE case_tests SET ? WHERE id=?',[{
+        charges:charges[i],discount,net:round2(charges[i]-discount),is_urgent:line.isUrgent?1:0,
+        due_at:line.dueAt ? new Date(line.dueAt) : dueAt, package_id:line.packageId || null,
+        outsource_lab_id:outsourceById.get(Number(line.testId)) || null
+      }, originalLine.id]);
     }
-    await conn.query('DELETE FROM case_tests WHERE case_id = ?', [c.id]);
-    // Same phlebotomy rule as booking create: home sample + toggle ON
-    // starts uncollected.
-    const [[phlebLab]] = await conn.query('SELECT enable_phlebotomy FROM labs WHERE id = ?', [c.lab_id]);
-    const collectedAtEdit = phlebLab?.enable_phlebotomy === 1 && b.homeSampleCollection ? 0 : 1;
-    const urgentById = new Map(b.tests.map((t) => [Number(t.testId), !!t.isUrgent]));
-    for (let i = 0; i < testIds.length; i += 1) {
-      const charge = charges[i];
-      const discount = billing.total > 0 ? round2((charge / billing.total) * billing.discountAmount) : 0;
-      const [ctIns] = await conn.query(
-        `INSERT INTO case_tests (case_id, test_id, charges, discount, net, is_urgent, is_collected, outsource_lab_id, status)
-         VALUES (?,?,?,?,?,?, ?, ?, 'PENDING')`,
-        [c.id, testIds[i], charge, discount, round2(charge - discount), urgentById.get(testIds[i]) ? 1 : 0, collectedAtEdit, outsourceById.get(testIds[i]) || null],
-      );
-      await writeOutbox(conn, 'case_tests', ctIns.insertId, 'INSERT', {
-        case_id: c.id, test_id: testIds[i], status: 'PENDING',
-      });
-    }
-    await conn.query('DELETE FROM case_payments WHERE case_id = ? AND is_due_payment = 0', [c.id]);
-    if (billing.paid > 0) {
-      const [payIns] = await conn.query(
-        'INSERT INTO case_payments (case_id, payment_mode, amount, is_due_payment, received_by) VALUES (?,?,?,?,?)',
-        [c.id, b.paymentMode || 'Cash', billing.paid, 0, req.user.id],
-      );
-      await writeOutbox(conn, 'case_payments', payIns.insertId, 'INSERT', {
-        case_id: c.id, payment_mode: b.paymentMode || 'Cash', amount: billing.paid,
-      });
-    }
+    await writeCaseTestsOutboxForCase(conn,c.id);
     await conn.commit();
     // Phase 6 fix: the response must echo the PERSISTED row, not the
     // computeBilling() output — computeBilling() always reports duePaid 0
@@ -783,7 +790,7 @@ router.get('/results', requirePermission('Result Entry'), async (req, res, next)
 router.get('/case-tests/:id/parameters', requirePermission('Result Entry'), async (req, res, next) => {
   try {
     const [[ct]] = await pool.query(
-      `SELECT ct.id, ct.case_id, ct.test_id, ct.is_urgent, ct.status, ct.result_value, ct.flag,
+      `SELECT ct.id, ct.case_id, ct.test_id, c.visit_patient,c.result_revision,t.ref_min_female,t.ref_max_female, ct.is_urgent, ct.status, ct.result_value, ct.flag,
               ct.result_comments, t.name AS test_name, t.pattern, t.ref_min, t.ref_max,
               t.min_critical, t.max_critical, t.ref_units, c.case_id AS case_code, c.signature_id,
               p.full_name, p.mrn, p.age, p.age_unit, p.gender
@@ -798,7 +805,7 @@ router.get('/case-tests/:id/parameters', requirePermission('Result Entry'), asyn
     let parameters = [];
     if (ct.pattern === 'Collection') {
       const [subs] = await pool.query(
-        `SELECT st.id, st.name, st.units, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
+        `SELECT st.id, st.name, st.units, st.ref_min_female, st.ref_max_female, st.ref_min, st.ref_max, st.min_critical, st.max_critical,
                 st.display_number, r.result_value, r.flag, r.comments, r.attachment,
                 r.verified_by IS NOT NULL AS verified
          FROM sub_tests st
@@ -808,7 +815,14 @@ router.get('/case-tests/:id/parameters', requirePermission('Result Entry'), asyn
       );
       parameters = subs;
     }
-    res.json({ caseTest: ct, parameters });
+    const detail=visit(ct);
+    if (detail.gender==='Female') {
+      for (const field of [detail,...parameters]) {
+        field.ref_min=field.ref_min_female ?? field.ref_min;
+        field.ref_max=field.ref_max_female ?? field.ref_max;
+      }
+    }
+    res.json({ caseTest: detail, parameters });
   } catch (err) { next(err); }
 });
 
@@ -839,19 +853,24 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
   const conn = await pool.getConnection();
   try {
     const b = req.body || {};
-    const [[ct]] = await conn.query(
+    await conn.beginTransaction();
+    const [[row]] = await conn.query(
       `SELECT ct.id, ct.case_id, ct.test_id, ct.status, t.name AS test_name, t.pattern, t.ref_min, t.ref_max,
               t.ref_min_female, t.ref_max_female, t.min_critical, t.max_critical,
-              c.lab_id, c.status AS case_status, p.age, p.gender
+              c.lab_id, c.status AS case_status, c.is_verified, c.result_revision, ct.sample_state, ct.is_collected, c.visit_patient, p.age, p.gender
        FROM case_tests ct JOIN tests t ON t.id = ct.test_id JOIN cases c ON c.id = ct.case_id
        JOIN patients p ON p.id = c.patient_id
-       WHERE ct.id = ? AND c.lab_id = ?`,
+       WHERE ct.id = ? AND c.lab_id = ? FOR UPDATE`,
       [req.params.id, req.user.lab_id],
     );
-    if (!ct) return res.status(404).json({ error: 'Not Found', message: 'Test not found on this case.' });
-    if (ct.case_status === 'CANCELLED') return bad(res, 'A cancelled case cannot receive results.');
-
-    await conn.beginTransaction();
+    const ct = visit(row);
+    if (!ct || ct.case_status !== 'PENDING' || ct.is_verified || !ct.is_collected || ct.sample_state !== 'RECEIVED') {
+      await conn.rollback();
+      return bad(res,'Confirm sample receipt first. Released or cancelled results are locked.');
+    }
+    if (b.revision != null && b.revision!==ct.result_revision) {
+      await conn.rollback(); return res.status(409).json({message:'Results changed. Reopen this test before saving.'});
+    }
     if (b.isUrgent !== undefined) {
       await conn.query('UPDATE case_tests SET is_urgent = ? WHERE id = ?', [b.isUrgent ? 1 : 0, ct.id]);
       await writeOutbox(conn, 'case_tests', ct.id, 'UPDATE', { case_id: ct.case_id, test_id: ct.test_id, status: ct.status });
@@ -890,7 +909,7 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
         const rMax = isFemale && sub.ref_max_female !== null && sub.ref_max_female !== undefined ? sub.ref_max_female : sub.ref_max;
         const flag = computeFlag(r.value, rMin, rMax, sub.min_critical, sub.max_critical);
         const [[existingRes]] = await conn.query(
-          'SELECT id FROM case_results WHERE case_test_id = ? AND sub_test_id = ?',
+          'SELECT id, comments, attachment, result_value FROM case_results WHERE case_test_id = ? AND sub_test_id = ?',
           [ct.id, sub.id],
         );
         const [crIns] = await conn.query(
@@ -899,7 +918,9 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
            ON DUPLICATE KEY UPDATE result_value = VALUES(result_value), flag = VALUES(flag),
              comments = VALUES(comments), attachment = VALUES(attachment),
              entered_by = VALUES(entered_by), verified_by = VALUES(verified_by)`,
-          [ct.id, sub.id, String(r.value).trim(), flag, r.comments || null, r.attachment || null,
+          [ct.id, sub.id, String(r.value).trim(), flag,
+           r.comments === undefined ? existingRes?.comments ?? null : r.comments || null,
+           r.attachment === undefined ? existingRes?.attachment ?? null : r.attachment || null,
            req.user.id, r.verify ? req.user.id : null],
         );
         await writeOutbox(conn, 'case_results', existingRes ? existingRes.id : crIns.insertId, existingRes ? 'UPDATE' : 'INSERT', {
@@ -942,9 +963,10 @@ router.post('/case-tests/:id/results', requirePermission('Result Entry'), async 
     if (ct.pattern === 'Collection' && subs.length > 0) {
       derived = await applyFormulas(conn, ct.id, ct.test_id, ct.age, ct.gender);
     }
+    await conn.query('UPDATE cases SET result_revision=result_revision+1 WHERE id=?',[ct.case_id]);
     const status = await refreshCaseStatus(conn, ct.case_id, ct.lab_id);
     await conn.commit();
-    res.json({ message: 'Result saved successfully.', caseTestId: ct.id, caseStatus: status, derived });
+    res.json({ revision:ct.result_revision+1, message: 'Result saved successfully.', caseTestId: ct.id, caseStatus: status, derived });
   } catch (err) {
     await conn.rollback().catch(() => {});
     next(err);
@@ -964,7 +986,13 @@ router.get('/verify', requirePermission('Verification'), async (req, res, next) 
     try {
       const waiting = [];
       for (const c of all) {
-        if (await isAwaitingVerification(conn, c.id)) waiting.push(c);
+        if (c.status !== 'PENDING' || !(await isAwaitingVerification(conn, c.id))) continue;
+        const [values] = await conn.query(
+          `SELECT cr.case_test_id,st.name,cr.result_value,cr.flag,st.units,cr.comments
+           FROM case_results cr JOIN case_tests ct ON ct.id=cr.case_test_id
+           JOIN sub_tests st ON st.id=cr.sub_test_id WHERE ct.case_id=? ORDER BY st.display_number`,[c.id]);
+        for (const t of c.tests) t.parameters = values.filter(v=>v.case_test_id===t.id);
+        waiting.push(c);
       }
       res.json({ total: waiting.length, cases: waiting });
     } finally { conn.release(); }
@@ -975,12 +1003,15 @@ router.get('/verify', requirePermission('Verification'), async (req, res, next) 
 router.post('/cases/:id/verify', requirePermission('Verification'), async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
-    const [[c]] = await conn.query('SELECT id, status, is_verified FROM cases WHERE (id = ? OR case_id = ?) AND lab_id = ?', [req.params.id, req.params.id, req.user.lab_id]);
-    if (!c) return res.status(404).json({ error: 'Not Found', message: 'Case not found.' });
     await conn.beginTransaction();
+    const [[c]] = await conn.query('SELECT id,status,is_verified,result_revision FROM cases WHERE (id=? OR case_id=?) AND lab_id=? FOR UPDATE',[req.params.id,req.params.id,req.user.lab_id]);
+    if (!c || c.status !== 'PENDING' || c.is_verified) { await conn.rollback(); return bad(res,'Case unavailable for verification.'); }
+    if (req.body?.revision !== c.result_revision) {
+      await conn.rollback(); return res.status(409).json({message:'Refresh the queue and review the current results before release.'});
+    }
     const waiting = await isAwaitingVerification(conn, c.id);
     if (!waiting) { await conn.rollback(); return bad(res, 'This case has no saved results waiting for verification.'); }
-    await conn.query("UPDATE cases SET status = 'READY', is_verified = 1 WHERE id = ?", [c.id]);
+    await conn.query("UPDATE cases SET status='READY',is_verified=1,reviewed_at=NOW(),reviewed_by=? WHERE id=?", [req.user.id,c.id]);
     await writeCaseOutbox(conn, c.id, 'UPDATE');
     await conn.query("UPDATE case_tests SET status = 'VERIFIED' WHERE case_id = ?", [c.id]);
     await writeCaseTestsOutboxForCase(conn, c.id);

@@ -1,42 +1,43 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
 import { useAuth } from './auth';
-import Booking from './pages/Booking';
-import ChangePassword from './pages/ChangePassword';
-import CollectionPoints from './pages/CollectionPoints';
-import Critical from './pages/Critical';
-import Formulas from './pages/Formulas';
-import LabSetting from './pages/LabSetting';
-import Operators from './pages/Operators';
-import OutsourceLabs from './pages/OutsourceLabs';
-import PanelAuthorization from './pages/PanelAuthorization';
-import Panels from './pages/Panels';
-import SignaturePage from './pages/SignaturePage';
-import TestPackages from './pages/TestPackages';
-import TestPrices from './pages/TestPrices';
-import TestSequence from './pages/TestSequence';
-import TestSetting from './pages/TestSetting';
+const Booking = lazy(() => import('./pages/Booking'));
+const ChangePassword = lazy(() => import('./pages/ChangePassword'));
+const CollectionPoints = lazy(() => import('./pages/CollectionPoints'));
+const Critical = lazy(() => import('./pages/Critical'));
+const Formulas = lazy(() => import('./pages/Formulas'));
+const LabSetting = lazy(() => import('./pages/LabSetting'));
+const Operators = lazy(() => import('./pages/Operators'));
+const OutsourceLabs = lazy(() => import('./pages/OutsourceLabs'));
+const PanelAuthorization = lazy(() => import('./pages/PanelAuthorization'));
+const Panels = lazy(() => import('./pages/Panels'));
+const SignaturePage = lazy(() => import('./pages/SignaturePage'));
+const TestPackages = lazy(() => import('./pages/TestPackages'));
+const TestPrices = lazy(() => import('./pages/TestPrices'));
+const TestSequence = lazy(() => import('./pages/TestSequence'));
+const TestSetting = lazy(() => import('./pages/TestSetting'));
 import Dashboard from './pages/Dashboard';
 import Forbidden from './pages/Forbidden';
 import Login from './pages/Login';
-import PatientReport from './pages/PatientReport';
-import Reports from './pages/Reports';
-import Results from './pages/Results';
-import Search from './pages/Search';
-import Verify from './pages/Verify';
-import WorkList from './pages/WorkList';
+const PatientReport = lazy(() => import('./pages/PatientReport'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Results = lazy(() => import('./pages/Results'));
+const Search = lazy(() => import('./pages/Search'));
+const Verify = lazy(() => import('./pages/Verify'));
+const WorkList = lazy(() => import('./pages/WorkList'));
 // Phase 5 pages.
-import AccountReports from './pages/AccountReports';
-import Backup from './pages/Backup';
-import ComponentsGallery from './pages/ComponentsGallery';
-import Consultants from './pages/Consultants';
-import DeleteLabData from './pages/DeleteLabData';
-import Expenses from './pages/Expenses';
-import Inventory from './pages/Inventory';
-import LIS from './pages/LIS';
-import NotificationSettings from './pages/NotificationSettings';
-import Phlebotomy from './pages/Phlebotomy';
-import Subscription from './pages/Subscription';
+const AccountReports = lazy(() => import('./pages/AccountReports'));
+const Backup = lazy(() => import('./pages/Backup'));
+const ComponentsGallery = lazy(() => import('./pages/ComponentsGallery'));
+const Consultants = lazy(() => import('./pages/Consultants'));
+const DeleteLabData = lazy(() => import('./pages/DeleteLabData'));
+const Expenses = lazy(() => import('./pages/Expenses'));
+const Inventory = lazy(() => import('./pages/Inventory'));
+const LIS = lazy(() => import('./pages/LIS'));
+const NotificationSettings = lazy(() => import('./pages/NotificationSettings'));
+const Phlebotomy = lazy(() => import('./pages/Phlebotomy'));
+const Subscription = lazy(() => import('./pages/Subscription'));
 import type { ReactNode } from 'react';
 
 function OnlineReportRoute() {
@@ -72,7 +73,7 @@ function Gated({ permission, children }: { permission: string; children: ReactNo
 
 export default function App() {
   return (
-    <Routes>
+    <Suspense fallback={<div className="center-page" role="status">Loading...</div>}><Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/forbidden" element={<Forbidden />} />
       <Route path="/home" element={<Gated permission="Dashboard"><Dashboard /></Gated>} />
@@ -130,6 +131,6 @@ export default function App() {
       <Route path="/" element={<Navigate to="/home" replace />} />
       {/* No catch-all to a placeholder page: unknown routes go home. */}
       <Route path="*" element={<Navigate to="/home" replace />} />
-    </Routes>
+    </Routes></Suspense>
   );
 }

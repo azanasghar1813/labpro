@@ -2,7 +2,8 @@
 // environment (see .env.example). Meta credentials are NEVER invented:
 // when they are absent the agent runs with sending disabled and says so.
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+const userConfig = path.join(process.env.APPDATA || require('os').homedir(), 'LabPro WhatsApp Agent', '.env');
+require('dotenv').config({ path: [userConfig, path.join(__dirname, '..', '.env')] });
 const pkg = require('../package.json');
 
 const provider = (process.env.WHATSAPP_PROVIDER || 'business').trim().toLowerCase();
@@ -22,10 +23,6 @@ module.exports = {
     'http://localhost:4173',
     'http://localhost:5173',
     'http://localhost:4200',
-    'https://lims.pathcaresoft.com',
-    'https://web.pathcaresoft.com',
-    'https://lims.3bytelabs.com',
-    'null',
     ...(process.env.WEB_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean),
     ...(process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   ],

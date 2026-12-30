@@ -49,6 +49,7 @@ export function WhatsAppBox({ caseId, kind, phone, onResult }: {
   const notConfiguredReason = status?.whatsapp.reason || 'WhatsApp Business credentials not configured';
 
   async function send(action: 'pdf' | 'link') {
+    if (!window.confirm(`Send ${kind === 'report' ? 'report link' : 'receipt summary'} to ${phone}?`)) return;
     setSending(true);
     try {
       const d = await api.post<{ message: string }>(`/cases/${encodeURIComponent(caseId)}/whatsapp`, { kind, action });
@@ -77,11 +78,8 @@ export function WhatsAppBox({ caseId, kind, phone, onResult }: {
         <input type="text" value={phone} readOnly aria-label="WhatsApp Number" />
       </label>
       <div className="form-actions">
-        <button type="button" className="btn-primary" disabled={!installed || !configured || sending} onClick={() => void send('pdf')}>
-          {sending ? 'Sending…' : 'Send PDF'}
-        </button>
         <button type="button" className="btn-outline" disabled={!installed || !configured || sending} onClick={() => void send('link')}>
-          Send Link
+          {kind === 'report' ? 'Send report link' : 'Send receipt summary'}
         </button>
       </div>
     </div>

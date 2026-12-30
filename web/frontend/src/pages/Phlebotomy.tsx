@@ -8,6 +8,7 @@ import { PageMessages } from './admin-common';
 
 interface PhlebCase {
   id: number;
+  samples: {id:number;name:string;state:string;specimen:string;container:string;last?:{sampleId:string;reason:string}}[];
   caseId: string;
   createdAt: string;
   status: string;
@@ -81,11 +82,14 @@ export default function Phlebotomy() {
     }
   }
 
-  async function collect(c: PhlebCase) {
+  async function collect(c: PhlebCase, line:PhlebCase['samples'][number], action:string) {
+    const reason = action==='REJECTED' ? window.prompt('Reason for rejection')?.trim() : '';
+    if (action==='REJECTED' && !reason) return;
+    if (!window.confirm(`${c.patientName} / ${c.caseId} / ${line.name} - confirm ${action.toLowerCase()}?`)) return;
     setBusy(true);
     setError('');
     try {
-      const d = await api.post<{ message: string }>(`/phlebotomy/${encodeURIComponent(c.caseId)}/collect`, {});
+      const d = await api.post<{ message: string }>(`/phlebotomy/${encodeURIComponent(c.caseId)}/collect`, {lineId:line.id,action,reason});
       setToast(d.message);
       await load();
     } catch (err) {
@@ -135,7 +139,7 @@ export default function Phlebotomy() {
                 </svg>
                 Phlebotomy
               </h2>
-              <p className="inv-subtitle">Home sample collection tracking and verification.</p>
+              <p className="inv-subtitle">Sample collection tracking and verification.</p>
             </div>
           </div>
           <PageMessages toast={toast} error={error} />
@@ -166,7 +170,7 @@ export default function Phlebotomy() {
               </svg>
               Phlebotomy
             </h2>
-            <p className="inv-subtitle">Home sample collections awaiting pickup and completed records.</p>
+            <p className="inv-subtitle">Lab and home samples awaiting collection and completed records.</p>
           </div>
           <div className="qs-header-actions">
             <button type="button" className="btn-outline" onClick={() => void load()}>
@@ -208,7 +212,7 @@ export default function Phlebotomy() {
               </svg>
             </div>
             <div>
-              <div className="exp-kpi-label">Total Home Samples</div>
+              <div className="exp-kpi-label">Total orders</div>
               <div className="exp-kpi-val">{cases.length}</div>
             </div>
           </div>
@@ -263,7 +267,7 @@ export default function Phlebotomy() {
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="qs-empty">
-                      <div className="qs-empty-inner">No home sample collections found.</div>
+                      <div className="qs-empty-inner">No sample collections found.</div>
                     </td>
                   </tr>
                 ) : (
@@ -286,21 +290,17 @@ export default function Phlebotomy() {
                         )}
                       </td>
                       <td style={{ textAlign: 'center' }}>
-                        {!c.collected ? (
-                          <button
-                            type="button"
-                            className="qs-filter-btn"
-                            style={{ padding: '0.32rem 0.7rem', fontSize: '0.76rem' }}
-                            disabled={busy}
-                            onClick={() => void collect(c)}
-                          >
-                            Mark Collected
-                          </button>
-                        ) : (
-                          <span className="muted" style={{ fontSize: '0.78rem' }}>
-                            {c.collectedAt ? new Date(c.collectedAt).toLocaleDateString() : 'Done'}
-                          </span>
-                        )}
+                        {c.samples.map(line=><div key={line.id} className="sample-note">
+                          <div><strong>{line.name}</strong> / {line.specimen} / {line.state}
+                            {line.last && <small style={{display:'block'}}>{line.last.sampleId} {line.last.reason}</small>}
+                          </div>
+                          {c.status==='PENDING' && <>
+                            {['WAITING','REJECTED'].includes(line.state) &&
+                              <button disabled={busy} onClick={()=>void collect(c,line,'COLLECTED')}>{line.state==='WAITING'?'Collect':'Recollect'}</button>}
+                            {line.state==='COLLECTED' && <button disabled={busy} onClick={()=>void collect(c,line,'RECEIVED')}>Receive</button>}
+                            {['COLLECTED','RECEIVED'].includes(line.state) && <button disabled={busy} onClick={()=>void collect(c,line,'REJECTED')}>Reject</button>}
+                          </>}
+                        </div>)}
                       </td>
                     </tr>
                   ))

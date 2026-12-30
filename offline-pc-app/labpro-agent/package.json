@@ -1,6 +1,6 @@
 {
   "name": "labpro-agent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "LabPro Unified Local Agent — Printing Agent (:59160) + Offline API (:4001) + Auto Two-Way Sync Worker for Tayyaba Medical Store and Laboratory.",
   "main": "src/main.js",
@@ -36,6 +36,8 @@
       "package.json"
     ],
     "extraResources": [
+      { "from": "../printing-agent/package.json", "to": "bundled/printing-agent/package.json" },
+      { "from": "../../web/backend/migrations", "to": "bundled/backend/migrations" },
       { "from": "../../web/backend/src", "to": "bundled/backend/src" },
       { "from": "../../web/backend/node_modules", "to": "bundled/backend/node_modules" },
       { "from": "../offline/sync.js", "to": "bundled/offline/sync.js" },

@@ -11,7 +11,7 @@ let services = null;
 
 function getRenderWindow() {
   if (renderWindow && !renderWindow.isDestroyed()) return renderWindow;
-  renderWindow = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+  renderWindow = new BrowserWindow({ show: false, webPreferences: { offscreen: true, sandbox: true, javaScript: false, webSecurity: true } });
   return renderWindow;
 }
 
@@ -84,7 +84,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   app.whenReady().then(async () => {
-    services = await startAgentServices({ renderPdf });
+    services = await startAgentServices({ renderPdf, dataDir: app.getPath('userData') });
     createWindow();
     createTray();
   }).catch((err) => {

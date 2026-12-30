@@ -29,7 +29,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
-  if (url.pathname === '/sw.js') return;
+  if (url.pathname === '/sw.js' || url.pathname === '/offline-routes.json') return;
 
   // HTML navigation: always try network first so new deploys load automatically.
   if (req.mode === 'navigate') {
@@ -60,4 +60,19 @@ self.addEventListener('fetch', (event) => {
       });
     }),
   );
+});
+
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'WARM_ROUTES') return;
+  event.waitUntil((async () => {
+    const manifest = await fetch('/offline-routes.json',{cache:'no-store'});
+    if (!manifest.ok) return;
+    const assets = await manifest.json();
+    const cache = await caches.open(CACHE_NAME);
+    for (const path of assets) {
+      if (!/^assets\/[a-z0-9_.-]+\.(js|css)$/i.test(path)) continue;
+      if (!await cache.match('/'+path)) await cache.add('/'+path);
+    }
+  })().catch(()=>{}));
 });

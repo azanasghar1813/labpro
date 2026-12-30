@@ -41,6 +41,11 @@ const { barcodePdf } = require('./barcode');
 function createServer({ renderPdf, dataDir, onEvent } = {}) {
   const app = express();
   app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    const origin = req.get('Origin');
+    if (origin && !config.corsOrigins.includes(origin)) return res.status(403).json({ error: 'Origin not allowed' });
+    next();
+  });
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10mb' }));

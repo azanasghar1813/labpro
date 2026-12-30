@@ -25,6 +25,7 @@
   </div>
 
   <div class="card">
+    <div class="row"><span>Sync errors and conflicts</span><strong id="reviews">0</strong></div>
     <div class="row"><span>Pending Outbox Records</span><strong id="pending">0</strong></div>
     <div class="row"><span>Last Two-Way Sync</span><span id="lastSync">Never</span></div>
     <div id="err" class="err"></div>
@@ -42,6 +43,7 @@
       ps.className = s.printReady ? 'ok' : 'err';
       as.textContent = s.apiReady ? 'Active' : 'Unavailable';
       as.className = s.apiReady ? 'ok' : 'err';
+      document.getElementById('reviews').textContent = s.reviewCount ?? 0;
       document.getElementById('pending').textContent = s.pendingOutbox ?? 0;
       document.getElementById('lastSync').textContent = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleTimeString() : 'Waiting…';
       document.getElementById('err').textContent = s.lastError || '';

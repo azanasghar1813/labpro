@@ -98,7 +98,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
                     ? ErrorView(message: _error!, onRetry: _load)
                     : _cases.isEmpty
                         ? const EmptyView(
-                            message: 'No cases found for this status.',)
+                            message: 'No cases found for this status.',
+                          )
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.builder(
@@ -107,7 +108,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
                                 final c = _cases[i];
                                 return Card(
                                   margin: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 4,),
+                                    horizontal: 12,
+                                    vertical: 4,
+                                  ),
                                   child: ListTile(
                                     title: Text('${c.fullName} • ${c.caseId}'),
                                     subtitle: Text(
@@ -225,15 +228,25 @@ class _ResultEntryScreenState extends State<ResultEntryScreen> {
       late Map<String, dynamic> res;
       if (d.pattern == 'Collection') {
         final results = d.parameters
-            .map((p) => {
-                  'subTestId': p.id,
-                  'value': _paramControllers[p.id]?.text.trim() ?? '',
-                },)
+            .where(
+              (p) =>
+                  (_paramControllers[p.id]?.text.trim() ?? '') !=
+                  (p.resultValue ?? '').trim(),
+            )
+            .map(
+              (p) => {
+                'subTestId': p.id,
+                'value': _paramControllers[p.id]?.text.trim() ?? '',
+              },
+            )
             .where((r) => (r['value'] as String).isNotEmpty)
             .toList();
         if (results.isEmpty) {
-          showMessage(context, 'Enter at least one result value.',
-              isError: true,);
+          showMessage(
+            context,
+            'Enter a new or changed result value.',
+            isError: true,
+          );
           setState(() => _saving = false);
           return;
         }
@@ -296,9 +309,13 @@ class _ResultEntryScreenState extends State<ResultEntryScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(d.patientName,
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.bold,),),
+                      child: Text(
+                        d.patientName,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                     StatusChip(d.status),
                   ],
@@ -325,22 +342,31 @@ class _ResultEntryScreenState extends State<ResultEntryScreen> {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(p.name,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w600,),),
+                              child: Text(
+                                p.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                             if (p.hasResult) FlagChip(p.flag),
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text('Reference: ${p.rangeText}',
-                            style: const TextStyle(
-                                color: Colors.grey, fontSize: 12,),),
+                        Text(
+                          'Reference: ${p.rangeText}',
+                          style: const TextStyle(
+                            color: Colors.grey,
+                            fontSize: 12,
+                          ),
+                        ),
                         const SizedBox(height: 6),
                         TextField(
                           controller: controller,
                           keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true, signed: true,),
+                            decimal: true,
+                            signed: true,
+                          ),
                           decoration: InputDecoration(
                             labelText: p.units.isEmpty
                                 ? 'Result'
@@ -364,8 +390,10 @@ class _ResultEntryScreenState extends State<ResultEntryScreen> {
                   Row(
                     children: [
                       const Expanded(
-                        child: Text('Value',
-                            style: TextStyle(fontWeight: FontWeight.w600),),
+                        child: Text(
+                          'Value',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ),
                       if (d.resultValue != null && d.resultValue!.isNotEmpty)
                         FlagChip(d.flag),
@@ -384,7 +412,9 @@ class _ResultEntryScreenState extends State<ResultEntryScreen> {
                   TextField(
                     controller: _singleController,
                     keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true, signed: true,),
+                      decimal: true,
+                      signed: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'Result value',
                       border: OutlineInputBorder(),

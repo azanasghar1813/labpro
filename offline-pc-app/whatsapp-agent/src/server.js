@@ -49,6 +49,11 @@ function pageSizeFromHtml(html) {
 function createServer({ provider, renderPdf, desktopPath, onEvent }) {
   const app = express();
   app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    const origin = req.get('Origin');
+    if (origin && !config.corsOrigins.includes(origin)) return res.status(403).json({ error: 'Origin not allowed' });
+    next();
+  });
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10mb' }));
@@ -72,7 +77,10 @@ function createServer({ provider, renderPdf, desktopPath, onEvent }) {
     };
   }
 
-  app.get('/status', (req, res) => res.json(agentState()));
+  app.get('/status', (req, res) => {
+    const { qrDataUrl, ...status } = agentState();
+    res.json(status);
+  });
 
   app.get('/health', (req, res) => res.json({ status: 'ok', version: config.version }));
 
@@ -81,6 +89,8 @@ function createServer({ provider, renderPdf, desktopPath, onEvent }) {
   // QR code for the optional whatsapp-web provider only. The default
   // Business provider has no QR login (it connects via Meta credentials).
   app.get('/qr', (req, res) => {
+    if (req.get('Origin')) return res.sendStatus(403);
+    res.set('Cache-Control','no-store');
     const qr = provider.getQr ? provider.getQr() : null;
     if (!qr) return res.status(404).json({ success: false, error: 'No QR code available for this provider.' });
     res.json({ success: true, qrDataUrl: qr });
@@ -100,7 +110,11 @@ function createServer({ provider, renderPdf, desktopPath, onEvent }) {
     }
     if (mediaPath) {
       try {
-        const stat = fs.statSync(mediaPath);
+        const target = fs.realpathSync(mediaPath);
+        const allowed = ['PDF Bills', 'PDF Reports'].some(folder =>
+          path.dirname(target) === path.resolve(desktopDir(desktopPath),folder));
+        if (!allowed || path.extname(target).toLowerCase() !== '.pdf') return res.status(400).json({success:false,error:'Use an agent-rendered PDF.'});
+        const stat = fs.statSync(target);
         if (!stat.isFile() || stat.size > config.maxFileBytes) {
           return res.status(400).json({ success: false, error: 'Send failed' });
         }
@@ -142,7 +156,7 @@ function createServer({ provider, renderPdf, desktopPath, onEvent }) {
       const base = String(req.query.name || '').replace(/[^A-Za-z0-9._-]+/g, '_') || `document-${Date.now()}`;
       const fileName = base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
       const savedPath = path.join(folder, fileName);
-      fs.writeFileSync(savedPath, pdf);
+      fs.writeFileSync(savedPath, pdf, {flag:'wx'});
       if (onEvent) onEvent({ type: 'rendered', savedPath });
       return res.json({ success: true, savedPath, mediaPath: savedPath });
     } catch (err) {

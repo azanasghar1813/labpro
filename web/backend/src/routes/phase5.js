@@ -927,11 +927,12 @@ function parseCsv(text) {
 async function matchImportRow(labId, r) {
   const out = { ...r, matched: false, error: null, caseDbId: null, caseTestId: null, subTestId: null, flag: '' };
   if (!r.caseId) { out.error = 'Case ID is missing.'; return out; }
-  const [[c]] = await pool.query('SELECT id, case_id FROM cases WHERE case_id = ? AND lab_id = ?', [r.caseId, labId]);
+  const [[c]] = await pool.query('SELECT c.id, c.case_id,c.visit_patient,p.gender FROM cases c JOIN patients p ON p.id=c.patient_id WHERE c.case_id = ? AND c.lab_id = ?', [r.caseId, labId]);
   if (!c) { out.error = `Case ${r.caseId} was not found in this lab.`; return out; }
   out.caseDbId = c.id;
+  const female = require('../lib/workflow').visit(c).gender === 'Female';
   const [[ct]] = await pool.query(
-    `SELECT ct.id, ct.test_id, t.name, t.pattern, t.ref_min, t.ref_max, t.min_critical, t.max_critical
+    `SELECT ct.id, ct.test_id, t.name, t.pattern, t.ref_min_female,t.ref_max_female,t.ref_min, t.ref_max, t.min_critical, t.max_critical
      FROM case_tests ct JOIN tests t ON t.id = ct.test_id
      WHERE ct.case_id = ? AND LOWER(t.name) = LOWER(?)`,
     [c.id, r.testName || ''],
@@ -941,14 +942,14 @@ async function matchImportRow(labId, r) {
   if (ct.pattern === 'Collection') {
     if (!r.parameter) { out.error = `Parameter is required for collection test "${r.testName}".`; return out; }
     const [[st]] = await pool.query(
-      'SELECT id, ref_min, ref_max, min_critical, max_critical FROM sub_tests WHERE test_id = ? AND LOWER(name) = LOWER(?)',
+      'SELECT id, ref_min_female,ref_max_female,ref_min, ref_max, min_critical, max_critical FROM sub_tests WHERE test_id = ? AND LOWER(name) = LOWER(?)',
       [ct.test_id, r.parameter],
     );
     if (!st) { out.error = `Parameter "${r.parameter}" does not exist on test "${r.testName}".`; return out; }
     out.subTestId = st.id;
-    out.flag = computeFlag(r.value, st.ref_min, st.ref_max, st.min_critical, st.max_critical);
+    out.flag = computeFlag(r.value, female ? st.ref_min_female ?? st.ref_min : st.ref_min, female ? st.ref_max_female ?? st.ref_max : st.ref_max, st.min_critical, st.max_critical);
   } else {
-    out.flag = computeFlag(r.value, ct.ref_min, ct.ref_max, ct.min_critical, ct.max_critical);
+    out.flag = computeFlag(r.value, female ? ct.ref_min_female ?? ct.ref_min : ct.ref_min, female ? ct.ref_max_female ?? ct.ref_max : ct.ref_max, ct.min_critical, ct.max_critical);
   }
   if (r.value === undefined || String(r.value).trim() === '') { out.error = 'Result value is empty.'; return out; }
   out.matched = true;
@@ -1026,6 +1027,10 @@ router.post('/lis/import', requirePermission('Result Entry'), async (req, res, n
     for (const r of rows) {
       const m = await matchImportRow(labIdOf(req), r);
       if (!m.matched) { errors.push(`${r.caseId || '(no case)'} / ${r.testName || '(no test)'}: ${m.error}`); continue; }
+      const [[allowed]] = await conn.query(
+        "SELECT ct.id FROM case_tests ct JOIN cases c ON ct.case_id=c.id WHERE ct.id=? AND c.lab_id=? AND ct.sample_state='RECEIVED' AND ct.is_collected=1 AND c.is_verified=0 AND c.status='PENDING' FOR UPDATE",
+        [m.caseTestId,labIdOf(req)]);
+      if (!allowed) { errors.push('Uncollected or closed order.'); continue; }
       if (m.subTestId) {
         const [[existingRes]] = await conn.query(
           'SELECT id FROM case_results WHERE case_test_id = ? AND sub_test_id = ?',
@@ -1057,6 +1062,7 @@ router.post('/lis/import', requirePermission('Result Entry'), async (req, res, n
     // Same status flow as manual entry: all tests resulted -> READY when
     // Skip Verification is ON, otherwise the case waits for Verification.
     for (const caseDbId of touchedCases) {
+      await conn.query('UPDATE cases SET result_revision=result_revision+1 WHERE id=?',[caseDbId]);
       const [[counts]] = await conn.query(
         `SELECT COUNT(*) AS total,
                 SUM(CASE WHEN (t.pattern = 'Collection' AND ${COLLECTION_RESULTED})
@@ -1122,17 +1128,12 @@ router.get('/lab-settings/phlebotomy', requireAnyPermission('Reception', 'Phlebo
 
 router.get('/phlebotomy', requirePermission('Phlebotomy'), async (req, res, next) => {
   try {
-    const [[lab]] = await pool.query('SELECT enable_phlebotomy FROM labs WHERE id = ?', [labIdOf(req)]);
-    const enabled = lab ? lab.enable_phlebotomy === 1 : false;
-    if (!enabled) {
-      return res.json({ enabled: false, message: 'Phlebotomy is disabled for this lab', cases: [] });
-    }
     const cpId = num(req.query.collectionPointId);
-    const where = ['c.lab_id = ?', 'c.home_sample_collection = 1', "c.status <> 'CANCELLED'"];
+    const where = ['c.lab_id = ?', "c.status <> 'CANCELLED'"];
     const params = [labIdOf(req)];
     if (cpId) { where.push('c.collection_point_id = ?'); params.push(cpId); }
     const [rows] = await pool.query(
-      `SELECT c.id, c.case_id, c.created_at, c.status, c.home_sample_address, c.collected_at,
+      `SELECT c.id, c.visit_patient, c.case_id, c.created_at, c.status, c.home_sample_address, c.collected_at,
               p.full_name, p.phone, p.address, cp.name AS collection_point,
               o.name AS collected_by_name,
               (SELECT COUNT(*) FROM case_tests ct WHERE ct.case_id = c.id AND ct.is_collected = 0) AS uncollected_tests,
@@ -1143,11 +1144,24 @@ router.get('/phlebotomy', requirePermission('Phlebotomy'), async (req, res, next
        WHERE ${where.join(' AND ')} ORDER BY c.created_at DESC`,
       params,
     );
+    const samples = new Map();
+    if (rows.length) {
+      const [lines] = await pool.query(
+        `SELECT ct.id,ct.case_id,ct.sample_state AS state,t.name,t.specimen,t.container,ct.sample_events
+         FROM case_tests ct JOIN tests t ON t.id=ct.test_id WHERE ct.case_id IN (?) ORDER BY ct.id`,
+        [rows.map(row=>row.id)]);
+      for (const line of lines) {
+        if (!samples.has(line.case_id)) samples.set(line.case_id,[]);
+        const events = typeof line.sample_events === 'string' ? JSON.parse(line.sample_events) : line.sample_events;
+        samples.get(line.case_id).push({...line,sample_events:undefined,last:events?.at(-1)});
+      }
+    }
     const [cps] = await pool.query('SELECT id, name FROM collection_points WHERE lab_id = ? AND is_active = 1 ORDER BY name', [labIdOf(req)]);
     res.json({
       enabled: true,
       collectionPoints: cps,
-      cases: rows.map((r) => ({
+      cases: rows.map(require('../lib/workflow').visit).map((r) => ({
+        samples:samples.get(r.id) || [],
         id: r.id, caseId: r.case_id, createdAt: r.created_at, status: r.status,
         patientName: r.full_name, phone: r.phone, address: r.address,
         homeSampleAddress: r.home_sample_address, collectionPoint: r.collection_point,
@@ -1162,27 +1176,32 @@ router.get('/phlebotomy', requirePermission('Phlebotomy'), async (req, res, next
 router.post('/phlebotomy/:caseId/collect', requirePermission('Phlebotomy'), async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
-    const [[lab]] = await conn.query('SELECT enable_phlebotomy FROM labs WHERE id = ?', [labIdOf(req)]);
-    if (!lab || lab.enable_phlebotomy !== 1) {
-      return bad(res, 'Phlebotomy is disabled for this lab.');
-    }
     await conn.beginTransaction();
     const [[c]] = await conn.query(
-      'SELECT id, case_id, home_sample_collection, collected_at FROM cases WHERE (id = ? OR case_id = ?) AND lab_id = ? FOR UPDATE',
+      'SELECT id, status, case_id, home_sample_collection, collected_at FROM cases WHERE (id = ? OR case_id = ?) AND lab_id = ? FOR UPDATE',
       [req.params.caseId, req.params.caseId, labIdOf(req)],
     );
     if (!c) { await conn.rollback(); return notFound(res, 'Case not found.'); }
-    if (c.home_sample_collection !== 1) { await conn.rollback(); return bad(res, 'This case is not a home sample collection.'); }
-    if (c.collected_at) {
-      await conn.rollback();
-      return res.json({ message: `Sample already collected for case ${c.case_id}.`, caseId: c.case_id });
+    if (c.status !== 'PENDING') { await conn.rollback(); return bad(res, 'Case closed.'); }
+    const {lineId,action,reason} = req.body || {};
+    const [[line]] = await conn.query(
+      `SELECT ct.*,EXISTS(SELECT 1 FROM case_results WHERE case_test_id=ct.id) AS has_results
+       FROM case_tests ct WHERE ct.case_id=? AND ct.id=? FOR UPDATE`,[c.id,lineId || 0]);
+    const transitions = {WAITING:['COLLECTED'],COLLECTED:['RECEIVED','REJECTED'],REJECTED:['COLLECTED'],RECEIVED:['REJECTED']};
+    if (!line || line.has_results || line.result_value != null || !transitions[line.sample_state]?.includes(action) ||
+        (action==='REJECTED' && !String(reason || '').trim())) {
+      await conn.rollback(); return bad(res,'Invalid sample transition, missing reason or results already entered.');
     }
-    await conn.query('UPDATE case_tests SET is_collected = 1 WHERE case_id = ?', [c.id]);
-    await writeCaseTestsOutboxForCase(conn, c.id);
-    await conn.query('UPDATE cases SET collected_by = ?, collected_at = NOW() WHERE id = ?', [req.user.id, c.id]);
+    const events = (typeof line.sample_events === 'string' ? JSON.parse(line.sample_events) : line.sample_events) || [];
+    const sampleId = action==='COLLECTED' ? require('node:crypto').randomUUID() : events.at(-1)?.sampleId || 'legacy-'+line.id;
+    events.push({sampleId,action,reason:String(reason || '').trim().slice(0,500),operatorId:req.user.id,at:new Date().toISOString()});
+    await conn.query('UPDATE case_tests SET sample_state=?,sample_events=?,is_collected=? WHERE id=?',
+      [action,JSON.stringify(events),['COLLECTED','RECEIVED'].includes(action)?1:0,line.id]);
+    await writeCaseTestsOutboxForCase(conn,c.id);
+    if (action==='COLLECTED') await conn.query('UPDATE cases SET collected_by=?,collected_at=NOW() WHERE id=?',[req.user.id,c.id]);
     await writeCaseOutbox(conn, c.id, 'UPDATE');
     await conn.commit();
-    res.json({ message: `Sample collected for case ${c.case_id}.`, caseId: c.case_id });
+    res.json({ message: `Sample ${action.toLowerCase()} for case ${c.case_id}.`, caseId: c.case_id });
   } catch (err) {
     await conn.rollback().catch(() => {});
     next(err);

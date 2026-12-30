@@ -44,7 +44,64 @@ class _BookingScreenState extends State<BookingScreen> {
   final _testSearchController = TextEditingController();
 
   String _ageUnit = 'Y';
-  String _gender = 'Male';
+  String? _gender;
+  int? _patientId;
+  String? _mrn;
+  String _bookingKey = DateTime.now().microsecondsSinceEpoch.toString();
+  final Map<int, int> _packages = {};
+  final Set<int> _urgent = {};
+  bool _cbc(CatalogTest t) => const {
+        'cbc',
+        'cbc (dengue)',
+        'complete blood count (cbc)',
+      }.contains(t.name.toLowerCase());
+
+  Future<void> _lookupPatient() async {
+    final phone = _phoneController.text.trim();
+    if (!isValidPhone(phone)) {
+      showMessage(context, 'Enter a valid phone first.', isError: true);
+      return;
+    }
+    try {
+      final rows = await widget.api.findPatients(phone);
+      if (!mounted) return;
+      final p = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: const Text('Confirm name and MRN'),
+          children: [
+            for (final row in rows)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, row),
+                child: Text(
+                  "${row['full_name']} · ${row['mrn']} · ${row['age']} ${row['age_unit']}",
+                ),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, <String, dynamic>{}),
+              child: const Text('New family member'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || p == null) return;
+      setState(() {
+        _patientId = p['id'] as int?;
+        _mrn = p['mrn']?.toString();
+        _whatsappController.text = p['whatsapp_no']?.toString() ?? '';
+        _cnicController.text = p['cnic']?.toString() ?? '';
+        _addressController.text = p['address']?.toString() ?? '';
+        _emailController.text = p['email']?.toString() ?? '';
+        _nameController.text = p['full_name']?.toString() ?? '';
+        _ageController.text = p['age']?.toString() ?? '';
+        _ageUnit = p['age_unit']?.toString() ?? 'Y';
+        _gender = p['gender']?.toString();
+      });
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, isError: true);
+    }
+  }
+
   String _paymentMode = 'Cash';
   int? _collectionPointId;
   int? _panelId;
@@ -93,11 +150,15 @@ class _BookingScreenState extends State<BookingScreen> {
     }
   }
 
+  double _price(CatalogTest t) => _packages.containsKey(t.id)
+      ? t.price
+      : _lookups?.panelRates['$_panelId:${t.id}'] ?? t.price;
+
   Billing get _billing {
     final discount = double.tryParse(_discountController.text.trim()) ?? 0;
     final paid = double.tryParse(_paidController.text.trim()) ?? 0;
     return computeBilling(
-      _selected.map((t) => t.price).toList(),
+      _selected.map(_price).toList(),
       discount,
       paid,
     );
@@ -105,6 +166,7 @@ class _BookingScreenState extends State<BookingScreen> {
 
   Future<void> _runTestSearch(String query) async {
     if (query.trim().length < 2) {
+      _searchingTests = false;
       setState(() {
         _searchTests = [];
         _searchPackages = [];
@@ -114,6 +176,7 @@ class _BookingScreenState extends State<BookingScreen> {
     setState(() => _searchingTests = true);
     try {
       final result = await widget.api.searchTestsAndPackages(query.trim());
+      if (_testSearchController.text.trim() != query.trim()) return;
       if (!mounted) return;
       setState(() {
         _searchTests = result.tests
@@ -132,7 +195,37 @@ class _BookingScreenState extends State<BookingScreen> {
     }
   }
 
-  void _addTest(CatalogTest test) {
+  Future<void> _addTest(CatalogTest test) async {
+    if (_cbc(test)) {
+      if (_selected.any(_cbc)) {
+        showMessage(
+          context,
+          'Remove the existing CBC before choosing another.',
+          isError: true,
+        );
+        return;
+      }
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(test.name),
+          content: Text(
+            'Confirm exact order with referrer.\n${test.specimen ?? ''} · ${formatMoney(_price(test))}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Clarify first'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm order'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || ok != true) return;
+    }
     if (_selected.any((t) => t.id == test.id)) return;
     setState(() {
       _selected.add(test);
@@ -141,14 +234,26 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   void _addPackage(CatalogPackage pkg) {
+    if (pkg.tests.any((t) => _selected.any((s) => s.id == t.id)) ||
+        [...pkg.tests, ..._selected].where(_cbc).length > 1) {
+      showMessage(
+        context,
+        'Overlapping tests. Remove them before adding the package.',
+        isError: true,
+      );
+      return;
+    }
     setState(() {
       for (final t in pkg.tests) {
-        if (!_selected.any((s) => s.id == t.id)) _selected.add(t);
+        _packages[t.id] = pkg.id;
+        _selected.add(t);
       }
       _searchPackages.removeWhere((p) => p.id == pkg.id);
     });
     showMessage(
-        context, 'Package "${pkg.name}" added (${pkg.tests.length} tests).',);
+      context,
+      'Package "${pkg.name}" added (${pkg.tests.length} tests).',
+    );
   }
 
   Future<void> _submit() async {
@@ -159,8 +264,10 @@ class _BookingScreenState extends State<BookingScreen> {
     }
     final billing = _billing;
     if (billing.paid > billing.net) {
-      setState(() => _error =
-          'Paid amount cannot be more than the Net Bill (${formatMoney(billing.net)}).',);
+      setState(
+        () => _error =
+            'Paid amount cannot be more than the Net Bill (${formatMoney(billing.net)}).',
+      );
       return;
     }
     setState(() {
@@ -169,6 +276,8 @@ class _BookingScreenState extends State<BookingScreen> {
     });
     try {
       final body = <String, dynamic>{
+        'bookingKey': _bookingKey,
+        'patientId': _patientId,
         'patientName': _nameController.text.trim(),
         'phone': _phoneController.text.trim(),
         'whatsappNo': _whatsappController.text.trim().isEmpty
@@ -198,7 +307,16 @@ class _BookingScreenState extends State<BookingScreen> {
         'paymentMode': _paymentMode,
         'discountPercent': billing.discountPercent,
         'paid': billing.paid,
-        'tests': _selected.map((t) => {'testId': t.id}).toList(),
+        'tests': _selected
+            .map(
+              (t) => {
+                'testId': t.id,
+                'price': _price(t),
+                'packageId': _packages[t.id],
+                'isUrgent': _urgent.contains(t.id),
+              },
+            )
+            .toList(),
       };
       final created = await widget.api.createCase(body);
       if (!mounted) return;
@@ -240,7 +358,12 @@ class _BookingScreenState extends State<BookingScreen> {
       _created = null;
       _error = null;
       _ageUnit = 'Y';
-      _gender = 'Male';
+      _gender = null;
+      _patientId = null;
+      _mrn = null;
+      _packages.clear();
+      _urgent.clear();
+      _bookingKey = DateTime.now().microsecondsSinceEpoch.toString();
       _paymentMode = 'Cash';
       _collectionPointId = null;
       _panelId = null;
@@ -276,6 +399,7 @@ class _BookingScreenState extends State<BookingScreen> {
               child: Column(
                 children: [
                   TextFormField(
+                    readOnly: _patientId != null,
                     controller: _nameController,
                     decoration: const InputDecoration(
                       labelText: 'Patient Name *',
@@ -299,6 +423,15 @@ class _BookingScreenState extends State<BookingScreen> {
                     validator: (v) => (v == null || !isValidPhone(v))
                         ? 'Enter a valid phone (e.g. 0300-0000001).'
                         : null,
+                  ),
+                  TextButton.icon(
+                    onPressed: _lookupPatient,
+                    icon: const Icon(Icons.person_search),
+                    label: Text(
+                      _mrn == null
+                          ? 'Find patient / new family member'
+                          : 'MRN $_mrn · Change patient',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
@@ -337,14 +470,17 @@ class _BookingScreenState extends State<BookingScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: DropdownButtonFormField<String>(
+                          key: ValueKey('age-$_mrn-$_bookingKey'),
                           initialValue: _ageUnit,
                           decoration: const InputDecoration(
                             labelText: 'Unit',
                             border: OutlineInputBorder(),
                           ),
                           items: const ['Y', 'M', 'D']
-                              .map((u) =>
-                                  DropdownMenuItem(value: u, child: Text(u)),)
+                              .map(
+                                (u) =>
+                                    DropdownMenuItem(value: u, child: Text(u)),
+                              )
                               .toList(),
                           onChanged: (v) {
                             if (v != null) {
@@ -357,14 +493,18 @@ class _BookingScreenState extends State<BookingScreen> {
                       Expanded(
                         flex: 2,
                         child: DropdownButtonFormField<String>(
+                          key: ValueKey('gender-$_mrn-$_bookingKey'),
+                          validator: (v) => v == null ? 'Required' : null,
                           initialValue: _gender,
                           decoration: const InputDecoration(
                             labelText: 'Gender',
                             border: OutlineInputBorder(),
                           ),
                           items: const ['Male', 'Female']
-                              .map((g) =>
-                                  DropdownMenuItem(value: g, child: Text(g)),)
+                              .map(
+                                (g) =>
+                                    DropdownMenuItem(value: g, child: Text(g)),
+                              )
                               .toList(),
                           onChanged: (v) {
                             if (v != null) {
@@ -431,49 +571,80 @@ class _BookingScreenState extends State<BookingScreen> {
                   if (_searchError != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text(_searchError!,
-                          style: const TextStyle(color: Colors.red),),
+                      child: Text(
+                        _searchError!,
+                        style: const TextStyle(color: Colors.red),
+                      ),
                     ),
-                  ..._searchPackages.map((p) => ListTile(
-                        leading: const Icon(Icons.inventory_2),
-                        title: Text('${p.name} (Package)'),
-                        subtitle: Text(
-                            '${p.tests.length} tests • ${formatMoney(p.totalPrice)}',),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.add_circle),
-                          tooltip: 'Add package',
-                          onPressed: () => _addPackage(p),
-                        ),
-                      ),),
-                  ..._searchTests.map((t) => ListTile(
-                        leading: const Icon(Icons.science),
-                        title: Text(t.name),
-                        subtitle: Text(
-                            '${formatMoney(t.price)}${t.department != null ? ' • ${t.department}' : ''}',),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.add_circle),
-                          tooltip: 'Add test',
-                          onPressed: () => _addTest(t),
-                        ),
-                      ),),
+                  ..._searchPackages.map(
+                    (p) => ListTile(
+                      leading: const Icon(Icons.inventory_2),
+                      title: Text('${p.name} (Package)'),
+                      subtitle: Text(
+                        '${p.tests.length} tests • ${formatMoney(p.totalPrice)}',
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.add_circle),
+                        tooltip: 'Add package',
+                        onPressed: () => _addPackage(p),
+                      ),
+                    ),
+                  ),
+                  ..._searchTests.map(
+                    (t) => ListTile(
+                      leading: const Icon(Icons.science),
+                      title: Text(t.name),
+                      subtitle: Text(
+                        '${formatMoney(_price(t))}${t.department != null ? ' • ${t.department}' : ''}',
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.add_circle),
+                        tooltip: 'Add test',
+                        onPressed: () => _addTest(t),
+                      ),
+                    ),
+                  ),
                   if (_selected.isEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
-                      child: Text('No tests selected yet.',
-                          style: TextStyle(color: Colors.grey),),
+                      child: Text(
+                        'No tests selected yet.',
+                        style: TextStyle(color: Colors.grey),
+                      ),
                     ),
-                  ..._selected.map((t) => ListTile(
-                        leading:
-                            const Icon(Icons.check_circle, color: Colors.green),
-                        title: Text(t.name),
-                        subtitle: Text(formatMoney(t.price)),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.remove_circle),
-                          tooltip: 'Remove test',
-                          onPressed: () => setState(
-                              () => _selected.removeWhere((s) => s.id == t.id),),
+                  ..._selected.map(
+                    (t) => ListTile(
+                      leading:
+                          const Icon(Icons.check_circle, color: Colors.green),
+                      title: Text(t.name),
+                      subtitle: Text(
+                        '${formatMoney(_price(t))} · ${_urgent.contains(t.id) ? "Urgent" : "Routine"} · Tap to change',
+                      ),
+                      onTap: () => setState(() {
+                        if (!_urgent.remove(t.id)) _urgent.add(t.id);
+                      }),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.remove_circle),
+                        tooltip: 'Remove test',
+                        onPressed: () => setState(
+                          () {
+                            final pkg = _packages[t.id];
+                            final ids = _selected
+                                .where(
+                                  (s) =>
+                                      s.id == t.id ||
+                                      (pkg != null && _packages[s.id] == pkg),
+                                )
+                                .map((s) => s.id)
+                                .toSet();
+                            _selected.removeWhere((s) => ids.contains(s.id));
+                            _packages.removeWhere((id, _) => ids.contains(id));
+                            _urgent.removeAll(ids);
+                          },
                         ),
-                      ),),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -490,8 +661,13 @@ class _BookingScreenState extends State<BookingScreen> {
                         border: OutlineInputBorder(),
                       ),
                       items: _lookups!.collectionPoints
-                          .map((c) => DropdownMenuItem(
-                              value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis),),)
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child:
+                                  Text(c.name, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
                           .toList(),
                       onChanged: (v) => setState(() => _collectionPointId = v),
                     ),
@@ -504,8 +680,13 @@ class _BookingScreenState extends State<BookingScreen> {
                         border: OutlineInputBorder(),
                       ),
                       items: _lookups!.panels
-                          .map((p) => DropdownMenuItem(
-                              value: p.id, child: Text(p.name, overflow: TextOverflow.ellipsis),),)
+                          .map(
+                            (p) => DropdownMenuItem(
+                              value: p.id,
+                              child:
+                                  Text(p.name, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
                           .toList(),
                       onChanged: (v) => setState(() => _panelId = v),
                     ),
@@ -518,8 +699,13 @@ class _BookingScreenState extends State<BookingScreen> {
                         border: OutlineInputBorder(),
                       ),
                       items: _lookups!.consultants
-                          .map((c) => DropdownMenuItem(
-                              value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis),),)
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c.id,
+                              child:
+                                  Text(c.name, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
                           .toList(),
                       onChanged: (v) => setState(() => _consultantId = v),
                     ),
@@ -553,7 +739,8 @@ class _BookingScreenState extends State<BookingScreen> {
                         child: TextFormField(
                           controller: _discountController,
                           keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,),
+                            decimal: true,
+                          ),
                           decoration: const InputDecoration(
                             labelText: 'Discount %',
                             border: OutlineInputBorder(),
@@ -566,7 +753,8 @@ class _BookingScreenState extends State<BookingScreen> {
                         child: TextFormField(
                           controller: _paidController,
                           keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,),
+                            decimal: true,
+                          ),
                           decoration: const InputDecoration(
                             labelText: 'Paid Now (Rs)',
                             border: OutlineInputBorder(),
@@ -584,8 +772,15 @@ class _BookingScreenState extends State<BookingScreen> {
                             border: OutlineInputBorder(),
                           ),
                           items: ApiConfig.paymentModes
-                              .map((m) =>
-                                  DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis)),)
+                              .map(
+                                (m) => DropdownMenuItem(
+                                  value: m,
+                                  child: Text(
+                                    m,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
                               .toList(),
                           onChanged: (v) {
                             if (v != null) {
@@ -599,13 +794,17 @@ class _BookingScreenState extends State<BookingScreen> {
                   const SizedBox(height: 12),
                   MoneyRow('Total', billing.total),
                   MoneyRow(
-                      'Discount (${billing.discountPercent.toStringAsFixed(0)}%)',
-                      billing.discountAmount,),
+                    'Discount (${billing.discountPercent.toStringAsFixed(0)}%)',
+                    billing.discountAmount,
+                  ),
                   MoneyRow('Net Bill', billing.net, bold: true),
                   MoneyRow('Paid', billing.paid),
-                  MoneyRow('Balance', billing.balance,
-                      bold: true,
-                      color: billing.balance > 0 ? Colors.red : Colors.green,),
+                  MoneyRow(
+                    'Balance',
+                    billing.balance,
+                    bold: true,
+                    color: billing.balance > 0 ? Colors.red : Colors.green,
+                  ),
                   if (billing.paid > billing.net)
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
@@ -630,8 +829,10 @@ class _BookingScreenState extends State<BookingScreen> {
                           width: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Text('Create Booking',
-                          style: TextStyle(fontSize: 16),),
+                      : const Text(
+                          'Create Booking',
+                          style: TextStyle(fontSize: 16),
+                        ),
                 ),
               ),
             ),
@@ -653,9 +854,11 @@ class _BookingScreenState extends State<BookingScreen> {
         children: [
           const Icon(Icons.check_circle, size: 72, color: Colors.green),
           const SizedBox(height: 12),
-          const Text('Booking created successfully.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),),
+          const Text(
+            'Booking created successfully.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 16),
           SectionCard(
             title: 'Case',
@@ -666,12 +869,20 @@ class _BookingScreenState extends State<BookingScreen> {
                 InfoRow('Patient', _nameController.text.trim()),
                 MoneyRow('Total', (c['total'] as num?)?.toDouble() ?? 0),
                 MoneyRow(
-                    'Discount', (c['discountAmount'] as num?)?.toDouble() ?? 0,),
-                MoneyRow('Net Bill', (c['net'] as num?)?.toDouble() ?? 0,
-                    bold: true,),
+                  'Discount',
+                  (c['discountAmount'] as num?)?.toDouble() ?? 0,
+                ),
+                MoneyRow(
+                  'Net Bill',
+                  (c['net'] as num?)?.toDouble() ?? 0,
+                  bold: true,
+                ),
                 MoneyRow('Paid', (c['paid'] as num?)?.toDouble() ?? 0),
-                MoneyRow('Balance', (c['balance'] as num?)?.toDouble() ?? 0,
-                    bold: true,),
+                MoneyRow(
+                  'Balance',
+                  (c['balance'] as num?)?.toDouble() ?? 0,
+                  bold: true,
+                ),
               ],
             ),
           ),

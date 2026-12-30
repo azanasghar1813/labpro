@@ -7,6 +7,7 @@ export interface SignatureItem {
   qualifications: string | null; position_in_report: string; is_active: number;
 }
 export interface Lookups {
+  panelRates?: {panel_id:number;test_id:number;price:number}[];
   collectionPoints: LookupItem[];
   panels: (LookupItem & { is_cash_panel: number })[];
   consultants: LookupItem[];
@@ -16,12 +17,15 @@ export interface Lookups {
 }
 
 export interface CaseTestRow {
+  sample_state?:string;
+  parameters?:{name:string;result_value:string;units:string;flag:string;comments?:string}[];
   id: number; case_id: number; test_id: number; test_name: string; pattern: string;
   charges: number; discount: number; net: number; is_urgent: number;
   is_collected: number; status: string; result_value?: string | null; flag?: string;
 }
 
 export interface CaseRow {
+  result_revision:number;
   id: number; case_id: string; created_at: string; due_at?: string | null;
   status: string; total: number; discount_percent: number; discount_amount: number;
   discount_reason?: string | null; net: number; paid: number; due_paid: number; balance: number;

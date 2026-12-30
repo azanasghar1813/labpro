@@ -11,11 +11,9 @@ const fs = require('fs');
 const path = require('path');
 const { detectTemplate } = require('../templates');
 
-const GRAPH = 'https://graph.facebook.com/v20.0';
+const GRAPH = 'https://graph.facebook.com/' + (process.env.WHATSAPP_GRAPH_VERSION || 'v24.0');
 
-function digitsOnly(phone) {
-  return String(phone || '').replace(/\D/g, '');
-}
+
 
 class BusinessProvider {
   constructor(config) {
@@ -84,7 +82,7 @@ class BusinessProvider {
   // the caller turns that into the contract's 400 {success:false}.
   async send({ phone, message, mediaPath }) {
     if (!this.ready()) throw new Error('WhatsApp Business credentials not configured');
-    const to = digitsOnly(phone);
+    const to = require('../phone')(phone);
     if (!to) throw new Error('Send failed');
     let payload;
     if (mediaPath) {

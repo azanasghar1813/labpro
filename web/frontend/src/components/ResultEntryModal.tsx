@@ -16,6 +16,7 @@ interface Parameter {
   comments: string | null; attachment: string | null; verified: boolean;
 }
 interface CaseTestInfo {
+  result_revision:number;
   id: number; case_id: number; test_id: number; is_urgent: number; status: string;
   result_value: string | null; flag: string; result_comments: string | null;
   test_name: string; pattern: string; ref_min: number | null; ref_max: number | null;
@@ -112,7 +113,7 @@ export default function ResultEntryModal({
     setError(''); setToast('');
     setBusy(true);
     try {
-      const body: Record<string, unknown> = { isUrgent: urgent, signatureId: signatureId ? Number(signatureId) : undefined };
+      const body: Record<string, unknown> = { revision:info?.result_revision, isUrgent: urgent, signatureId: signatureId ? Number(signatureId) : undefined };
       if (info?.pattern === 'Collection' && parameters.length > 0) {
         body.results = parameters.map((p) => ({
           subTestId: p.id,
@@ -125,7 +126,8 @@ export default function ResultEntryModal({
         body.value = single.value;
         body.comments = single.comments;
       }
-      await api.post<{ message: string }>(`/case-tests/${caseTestId}/results`, body);
+      const saved = await api.post<{ message: string; revision:number }>(`/case-tests/${caseTestId}/results`, body);
+      setInfo(prev=>prev ? {...prev,result_revision:saved.revision}:prev);
       setToast('Result saved successfully.');
       setHistoryLoaded(false);
       onSaved();

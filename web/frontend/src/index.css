@@ -6369,3 +6369,42 @@ html[data-theme="dark"] .rem-delete-btn {
 
 
 
+
+/* Booking and compact order picker */
+.order-context,.sample-note {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:10px; padding:10px 14px; border:1px solid #7398c54d;
+  background:#438dea0d; border-radius:10px; margin:0 0 12px;
+}
+.bk-main,.bk-sidebar,.bk-card,.tpm-modal,.tpm-list-wrap { min-width:0; }
+.bk-main .bk-grid-5 { grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+.bk-main .bk-field,.bk-main .bk-field input,.bk-sidebar label {font-size:13px}
+.bk-main .bk-card {overflow-x:auto}
+.tpm-modal {max-width:calc(100vw - 32px);max-height:92dvh}
+.tpm-list-wrap {overflow:auto;min-height:0}
+.tpm-table details {white-space:normal;max-width:460px}
+.tpm-table summary {cursor:pointer;color:#2479be;margin-top:4px}
+.tpm-table td {font-size:14px;line-height:1.45}
+.tpm-table input {width:18px;height:18px}
+@media(min-width:1024px){.bk-sidebar {position:sticky;top:64px;align-self:start}}
+@media(max-width:680px){
+  .bk-layout {grid-template-columns:minmax(0,1fr)}
+  .modal-backdrop:has(.tpm-modal) {padding:0;align-items:stretch;justify-content:flex-start}
+  .modal.tpm-modal {position:fixed;inset:0;margin:0;width:100vw;max-width:100vw;min-width:0;
+    height:100dvh;max-height:100dvh;border-radius:0;padding:16px 14px max(16px,env(safe-area-inset-bottom));box-sizing:border-box}
+  .tpm-toolbar,.tpm-head,.tpm-footer {min-width:0;flex-shrink:0}
+  .tpm-search-wrap,.tpm-dept-select {min-width:0;width:100%;flex-basis:100%;box-sizing:border-box}
+  .tpm-list-wrap {flex:1}
+  .tpm-modal .tpm-table,.tpm-modal tbody {display:block;width:100%;min-width:0}
+  .tpm-table thead {display:none}
+  .tpm-modal .tpm-table tr {display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px;padding:12px 8px;border-bottom:1px solid #7892ad55}
+  .tpm-modal .tpm-table td {border:0;white-space:normal;overflow-wrap:anywhere;padding:2px;min-width:0}
+  .tpm-table td:first-child {grid-row:1/4;align-self:center}
+  .tpm-table td:nth-child(3) {grid-area:1/2/2/4}
+  .tpm-table td:nth-child(2) {grid-area:2/2}
+  .tpm-table td:nth-child(4) {grid-area:3/2}
+  .tpm-table td:last-child {grid-area:2/3/4/4}
+  .tpm-footer {flex-direction:column;align-items:stretch}
+  .tpm-footer-left,.tpm-footer-right {justify-content:space-between;flex-wrap:wrap}
+  .tpm-footer button {min-height:42px}
+}

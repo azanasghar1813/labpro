@@ -55,9 +55,15 @@ class WebProvider {
   async start(onEvent) {
     if (!this.Client) return;
     const QRCode = require('qrcode');
+    const executablePath = [
+      process.env.PUPPETEER_EXECUTABLE_PATH,
+      path.join(process.env.PROGRAMFILES || '', 'Google/Chrome/Application/chrome.exe'),
+      path.join(process.env['PROGRAMFILES(X86)'] || '', 'Microsoft/Edge/Application/msedge.exe'),
+      path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
+    ].find(candidate=>candidate && fs.existsSync(candidate));
     this.client = new this.Client({
       authStrategy: new this.LocalAuth({ dataPath: path.join(this.dataDir, 'wa-auth') }),
-      puppeteer: { headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] },
+      puppeteer: { headless: true, executablePath },
     });
     this.client.on('qr', async (qr) => {
       this.qrDataUrl = await QRCode.toDataURL(qr);
@@ -105,7 +111,7 @@ class WebProvider {
 
   async send({ phone, message, mediaPath }) {
     if (!this.ready()) throw new Error('WhatsApp Web is not signed in');
-    const to = `${String(phone || '').replace(/\D/g, '')}@c.us`;
+    const to = `${require('../phone')(phone)}@c.us`;
     if (!to || to === '@c.us') throw new Error('Send failed');
     const registered = await this.client.isRegisteredUser(to).catch(() => false);
     if (!registered) throw new Error('Send failed');

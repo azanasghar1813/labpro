@@ -17,10 +17,18 @@ if (envCandidates[0]) {
 
 // Ensure local offline defaults before loading backend config.
 process.env.PORT = process.env.PORT || '4001';
+process.env.DB_HOST = process.env.LOCAL_DB_HOST || process.env.DB_HOST || '127.0.0.1';
+process.env.DB_PORT = process.env.LOCAL_DB_PORT || process.env.DB_PORT || '3306';
 process.env.DB_USER = process.env.DB_USER || process.env.LOCAL_DB_USER || 'lims_app';
 process.env.DB_PASSWORD = process.env.DB_PASSWORD || process.env.LOCAL_DB_PASSWORD || 'lims_app_dev_pw';
 process.env.DB_NAME = process.env.DB_NAME || process.env.LOCAL_DB_NAME || 'lims_local';
 process.env.DB_SSL = process.env.DB_SSL || 'false';
+for (const key of ['HOST','PORT','NAME','USER','PASSWORD']) {
+  const local = 'LOCAL_DB_' + key;
+  const db = 'DB_' + key;
+  process.env[db] = process.env[local] ?? process.env[db];
+  process.env[local] = process.env[db];
+}
 
 const express = require('express');
 const cors = require('cors');
@@ -71,6 +79,8 @@ async function refreshPendingCount() {
   try {
     const [[row]] = await pool.query('SELECT COUNT(*) AS n FROM sync_outbox WHERE synced_at IS NULL');
     syncState.pendingOutbox = Number(row?.n || 0);
+    const [[issues]] = await pool.query('SELECT COUNT(*) AS n FROM sync_outbox WHERE sync_error IS NOT NULL');
+    syncState.reviewCount = Number(issues.n);
   } catch {
     // ignore if local DB is not ready
   }
@@ -133,9 +143,9 @@ function createOfflineApiApp() {
   });
   app.use('/api/v3/Auth', authRoutes);
   app.use('/api/v2/agent-updates', agentUpdatesRoutes);
+  app.use('/api/v2', reportsRoutes);
   app.use('/api/v2', dashboardRoutes);
   app.use('/api/v2', clinicalRoutes);
-  app.use('/api/v2', reportsRoutes);
   app.use('/api/v2', adminRoutes);
   app.use('/api/v2', phase5Routes);
   app.use('/api/v2', syncRoutes);

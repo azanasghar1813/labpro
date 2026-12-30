@@ -3,9 +3,10 @@
 export function registerServiceWorker(): void {
   if (!('serviceWorker' in navigator)) return;
 
+  const alreadyControlled = !!navigator.serviceWorker.controller;
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return;
+    if (refreshing || !alreadyControlled || document.querySelector('form, [role="dialog"]')) return;
     refreshing = true;
     window.location.reload();
   });
@@ -14,6 +15,10 @@ export function registerServiceWorker(): void {
     navigator.serviceWorker
       .register('/sw.js')
       .then((reg) => {
+        // Route chunks are lazy-loaded. Warm the cache while the PC has a connection.
+        void navigator.serviceWorker.ready.then(ready=>{
+          ready.active?.postMessage({type:'WARM_ROUTES'});
+        });
         // Check for updates every 60 seconds and when tab regains focus.
         setInterval(() => { void reg.update(); }, 60_000);
         document.addEventListener('visibilitychange', () => {

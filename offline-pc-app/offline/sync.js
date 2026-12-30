@@ -136,8 +136,8 @@ async function applyReference(conn, ref) {
     }
     counts[table] = n;
   }
-  await upsert('tests', ref.tests, ['id', 'department_id', 'name', 'short_code', 'report_heading', 'price', 'specimen', 'container', 'pattern', 'due_hours', 'is_active', 'is_special', 'is_semi_special', 'is_out_source', 'result_template', 'description']);
-  await upsert('sub_tests', ref.subTests, ['id', 'test_id', 'taid', 'name', 'units', 'ref_min', 'ref_max', 'ref_min_female', 'ref_max_female', 'min_critical', 'max_critical', 'printable', 'display_number']);
+  await upsert('tests', ref.tests, ['id', 'department_id', 'name', 'short_code', 'report_heading', 'price', 'specimen', 'container', 'pattern', 'due_hours', 'is_active', 'is_special', 'is_semi_special', 'is_out_source', 'result_template', 'description','ref_min','ref_max','ref_min_female','ref_max_female','ref_units','min_critical','max_critical','printable_range']);
+  await upsert('sub_tests', ref.subTests, ['id', 'test_id', 'taid', 'name', 'units', 'ref_min', 'ref_max', 'ref_min_female', 'ref_max_female', 'min_critical', 'max_critical','printable_range', 'printable', 'display_number']);
   await upsert('panels', ref.panels, ['id', 'lab_id', 'name', 'contact', 'address', 'email', 'print_rates', 'is_cash_panel', 'is_active']);
   await upsert('panel_test_rates', ref.panelRates, ['id', 'panel_id', 'test_id', 'price', 'is_authorized']);
   await upsert('collection_points', ref.collectionPoints, ['id', 'lab_id', 'name', 'contact', 'address', 'is_active']);
@@ -176,6 +176,7 @@ async function applyClinical(conn, clin) {
       passport: p.passport || null, flight: p.flight || null, ward: p.ward || 'OUTDOOR',
     };
     const [[existing]] = await conn.query('SELECT id FROM patients WHERE mrn = ?', [p.mrn]);
+    if (existing && !p.password_hash) delete fields.password_hash;
     if (existing) await conn.query('UPDATE patients SET ? WHERE id = ?', [fields, existing.id]);
     else await conn.query('INSERT INTO patients SET ?', fields);
     counts.patients += 1;
@@ -183,11 +184,14 @@ async function applyClinical(conn, clin) {
 
   for (const c of clin.cases || []) {
     const [[pat]] = await conn.query('SELECT id FROM patients WHERE mrn = ?', [c.patient_mrn]);
-    if (!pat) continue;
+    if (!pat) throw new Error("Missing sync dependency. Pull checkpoint retained.");
     const fields = {
       case_id: c.case_id, patient_id: pat.id, lab_id: c.lab_id || 1,
       collection_point_id: c.collection_point_id || null, panel_id: c.panel_id || null,
       consultant_id: c.consultant_id || null, booked_by: null, due_at: mysqlDatetime(c.due_at),
+      visit_patient:c.visit_patient && typeof c.visit_patient==='object' ? JSON.stringify(c.visit_patient) : c.visit_patient || null,
+      booking_key:c.booking_key || null, specimen:c.specimen || 'Taken in Lab',
+      result_revision:c.result_revision ?? 0,reviewed_by:c.reviewed_by || null,reviewed_at:c.reviewed_at || null,
       status: c.status || 'PENDING', total: c.total ?? 0, discount_percent: c.discount_percent ?? 0,
       discount_amount: c.discount_amount ?? 0, discount_reason: c.discount_reason || null,
       net: c.net ?? 0, paid: c.paid ?? 0, due_paid: c.due_paid ?? 0, balance: c.balance ?? 0,
@@ -210,10 +214,13 @@ async function applyClinical(conn, clin) {
 
   for (const ct of clin.caseTests || []) {
     const [[cRow]] = await conn.query('SELECT id FROM cases WHERE case_id = ?', [ct.case_id_string]);
-    if (!cRow) continue;
+    if (!cRow) throw new Error("Missing sync dependency. Pull checkpoint retained.");
     const fields = {
       case_id: cRow.id, test_id: ct.test_id, charges: ct.charges ?? 0, discount: ct.discount ?? 0,
+      due_at:ct.due_at || null,package_id:ct.package_id || null,
       net: ct.net ?? 0, is_urgent: ct.is_urgent ? 1 : 0, is_collected: ct.is_collected ? 1 : 0,
+      sample_state: ct.sample_state || (ct.is_collected ? 'COLLECTED' : 'WAITING'),
+      sample_events: ct.sample_events && typeof ct.sample_events==='object' ? JSON.stringify(ct.sample_events) : ct.sample_events || null,
       status: ct.status || 'PENDING', outsource_lab_id: ct.outsource_lab_id || null,
       result_value: ct.result_value ?? null, flag: ct.flag || '', result_comments: ct.result_comments || null,
     };
@@ -228,7 +235,7 @@ async function applyClinical(conn, clin) {
       'SELECT ct.id FROM case_tests ct JOIN cases c ON c.id = ct.case_id WHERE c.case_id = ? AND ct.test_id = ?',
       [cr.case_id_string, cr.test_id],
     );
-    if (!ctRow) continue;
+    if (!ctRow) throw new Error("Missing sync dependency. Pull checkpoint retained.");
     const fields = {
       case_test_id: ctRow.id, sub_test_id: cr.sub_test_id,
       result_value: cr.result_value ?? null, flag: cr.flag || '',
@@ -242,7 +249,7 @@ async function applyClinical(conn, clin) {
 
   for (const cp of clin.casePayments || []) {
     const [[cRow]] = await conn.query('SELECT id FROM cases WHERE case_id = ?', [cp.case_id_string]);
-    if (!cRow) continue;
+    if (!cRow) throw new Error("Missing sync dependency. Pull checkpoint retained.");
     const createdAt = mysqlDatetime(cp.created_at) || mysqlDatetime(new Date());
     const [[existing]] = await conn.query(
       'SELECT id FROM case_payments WHERE case_id = ? AND payment_mode = ? AND amount = ? AND is_due_payment = ? AND created_at = ?',
@@ -282,7 +289,7 @@ async function main() {
       const full = await readRow(conn, row.entity, row.entity_id);
       if (!full) {
         if (!dryRun) {
-          await conn.query('UPDATE sync_outbox SET synced_at = NOW(), sync_error = ? WHERE id = ?', ['Source row no longer exists locally.', row.id]);
+          await conn.query('UPDATE sync_outbox SET attempts=attempts+1, sync_error = ? WHERE id = ?', ['Missing source. Manual review required.', row.id]);
         }
         continue;
       }
@@ -328,6 +335,12 @@ async function main() {
     if (dryRun) {
       return { dryRun: true, pendingOutbox: records.length, pulledServerTime: pulled.serverTime };
     }
+    await conn.beginTransaction();
+    const [pending] = await conn.query('SELECT id FROM sync_outbox WHERE synced_at IS NULL LIMIT 1 FOR UPDATE');
+    if (pending.length) {
+      await conn.rollback();
+      return {pushed,pullDeferred:true};
+    }
     const refCounts = await applyReference(conn, pulled.reference || {});
     const clinCounts = await applyClinical(conn, pulled.clinical || {});
     console.log('Pull: reference =', JSON.stringify(refCounts), 'clinical =', JSON.stringify(clinCounts));
@@ -338,7 +351,11 @@ async function main() {
       "INSERT INTO sync_log (direction, entity, entity_id, status, message) VALUES ('pull', 'two-way', 0, 'completed', ?)",
       [`serverTime=${pulled.serverTime || new Date().toISOString()} Pushed ${pushed.applied} applied / ${pushed.conflicts} conflicts / ${pushed.errors} errors; pulled ref=${JSON.stringify(refCounts)} clinical=${JSON.stringify(clinCounts)}.`]);
     console.log('Sync complete.');
+    await conn.commit();
     return { pushed, refCounts, clinCounts };
+  } catch (error) {
+    await conn.rollback().catch(()=>{});
+    throw error;
   } finally {
     await conn.end();
   }

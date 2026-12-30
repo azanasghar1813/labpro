@@ -106,9 +106,11 @@ class AgentStatus {
 
   factory AgentStatus.fromJson(Map<String, dynamic> json) => AgentStatus(
         whatsapp: AgentInfo.fromJson(
-            (json['whatsapp'] as Map?)?.cast<String, dynamic>() ?? {},),
+          (json['whatsapp'] as Map?)?.cast<String, dynamic>() ?? {},
+        ),
         printing: AgentInfo.fromJson(
-            (json['printing'] as Map?)?.cast<String, dynamic>() ?? {},),
+          (json['printing'] as Map?)?.cast<String, dynamic>() ?? {},
+        ),
       );
 
   final AgentInfo whatsapp;
@@ -354,7 +356,8 @@ class CatalogPackage {
         totalPrice: _asDouble(json['totalPrice']),
         tests: (json['tests'] as List? ?? [])
             .map(
-                (t) => CatalogTest.fromJson((t as Map).cast<String, dynamic>()),)
+              (t) => CatalogTest.fromJson((t as Map).cast<String, dynamic>()),
+            )
             .toList(),
       );
 
@@ -379,12 +382,17 @@ class LookupItem {
 
 class Lookups {
   Lookups({
+    this.panelRates = const {},
     required this.collectionPoints,
     required this.panels,
     required this.consultants,
   });
 
   factory Lookups.fromJson(Map<String, dynamic> json) => Lookups(
+        panelRates: {
+          for (final r in (json['panelRates'] as List? ?? []))
+            "${r['panel_id']}:${r['test_id']}": _asDouble(r['price']),
+        },
         collectionPoints: (json['collectionPoints'] as List? ?? [])
             .map((e) => LookupItem.fromJson((e as Map).cast<String, dynamic>()))
             .toList(),
@@ -397,6 +405,7 @@ class Lookups {
       );
 
   final List<LookupItem> collectionPoints;
+  final Map<String, double> panelRates;
   final List<LookupItem> panels;
   final List<LookupItem> consultants;
 }
@@ -498,8 +507,9 @@ class CaseTestDetail {
       refMax: ct['ref_max']?.toString(),
       refUnits: ct['ref_units']?.toString(),
       parameters: (json['parameters'] as List? ?? [])
-          .map((p) =>
-              ResultParameter.fromJson((p as Map).cast<String, dynamic>()),)
+          .map(
+            (p) => ResultParameter.fromJson((p as Map).cast<String, dynamic>()),
+          )
           .toList(),
     );
   }

@@ -1,0 +1,311 @@
+File,Bytes,Lines,AutomaticCheck
+.gitignore,373,33,count
+README.md,35177,385,count
+docs/BACKUP.md,6256,129,count
+docs/DEPLOYMENT.md,11932,260,count
+docs/PHASE6-CHECKLIST.md,30575,475,count
+mobile-app/.metadata,1706,45,count
+mobile-app/README.md,5541,101,count
+mobile-app/VERIFICATION.md,9159,126,count
+mobile-app/analysis_options.yaml,119,6,count
+mobile-app/android/.gitignore,253,14,count
+mobile-app/android/app/build.gradle.kts,1404,44,count
+mobile-app/android/app/src/debug/AndroidManifest.xml,378,7,count
+mobile-app/android/app/src/main/AndroidManifest.xml,2311,47,count
+mobile-app/android/app/src/main/kotlin/com/tayyah/lab/tayyahlab_pro/MainActivity.kt,130,5,count
+mobile-app/android/app/src/main/res/drawable-v21/launch_background.xml,438,12,count
+mobile-app/android/app/src/main/res/drawable/launch_background.xml,434,12,count
+mobile-app/android/app/src/main/res/mipmap-hdpi/ic_launcher.png,544,,binary
+mobile-app/android/app/src/main/res/mipmap-mdpi/ic_launcher.png,442,,binary
+mobile-app/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png,721,,binary
+mobile-app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png,1031,,binary
+mobile-app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png,1443,,binary
+mobile-app/android/app/src/main/res/values-night/styles.xml,995,18,count
+mobile-app/android/app/src/main/res/values/styles.xml,996,18,count
+mobile-app/android/app/src/profile/AndroidManifest.xml,378,7,count
+mobile-app/android/build.gradle.kts,537,24,count
+mobile-app/android/gradle.properties,166,3,count
+mobile-app/android/gradle/wrapper/gradle-wrapper.properties,201,5,count
+mobile-app/android/settings.gradle.kts,770,26,count
+mobile-app/ios/.gitignore,569,34,count
+mobile-app/ios/Flutter/AppFrameworkInfo.plist,774,26,count
+mobile-app/ios/Flutter/Debug.xcconfig,30,1,count
+mobile-app/ios/Flutter/Release.xcconfig,30,1,count
+mobile-app/ios/Runner.xcodeproj/project.pbxproj,23696,616,count
+mobile-app/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata,135,7,count
+mobile-app/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist,238,8,count
+mobile-app/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings,226,8,count
+mobile-app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme,3833,101,count
+mobile-app/ios/Runner.xcworkspace/contents.xcworkspacedata,152,7,count
+mobile-app/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist,238,8,count
+mobile-app/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings,226,8,count
+mobile-app/ios/Runner/AppDelegate.swift,391,13,count
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json,2519,122,JSON parse
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png,10932,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png,295,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png,406,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png,450,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png,282,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png,462,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png,704,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png,406,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png,586,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png,862,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png,862,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png,1674,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png,762,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png,1226,,binary
+mobile-app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png,1418,,binary
+mobile-app/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json,391,23,JSON parse
+mobile-app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png,68,,binary
+mobile-app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png,68,,binary
+mobile-app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png,68,,binary
+mobile-app/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md,336,5,count
+mobile-app/ios/Runner/Base.lproj/LaunchScreen.storyboard,2377,37,count
+mobile-app/ios/Runner/Base.lproj/Main.storyboard,1605,26,count
+mobile-app/ios/Runner/Info.plist,1653,49,count
+mobile-app/ios/Runner/Runner-Bridging-Header.h,38,1,count
+mobile-app/ios/RunnerTests/RunnerTests.swift,285,12,count
+mobile-app/lib/api_client.dart,19092,505,count
+mobile-app/lib/billing.dart,2144,64,count
+mobile-app/lib/config.dart,2018,52,count
+mobile-app/lib/main.dart,2331,85,count
+mobile-app/lib/models.dart,17223,560,count
+mobile-app/lib/screens/booking_screen.dart,26795,701,count
+mobile-app/lib/screens/case_detail_screen.dart,10957,326,count
+mobile-app/lib/screens/dashboard_screen.dart,9107,301,count
+mobile-app/lib/screens/home_screen.dart,3825,127,count
+mobile-app/lib/screens/login_screen.dart,8147,216,count
+mobile-app/lib/screens/results_screen.dart,14709,432,count
+mobile-app/lib/screens/search_screen.dart,6212,184,count
+mobile-app/lib/screens/worklist_screen.dart,7296,221,count
+mobile-app/lib/widgets/common.dart,7318,261,count
+mobile-app/linux/.gitignore,18,1,count
+mobile-app/linux/CMakeLists.txt,4768,128,count
+mobile-app/linux/flutter/CMakeLists.txt,2815,88,count
+mobile-app/linux/flutter/generated_plugin_registrant.cc,510,15,count
+mobile-app/linux/flutter/generated_plugin_registrant.h,303,15,count
+mobile-app/linux/flutter/generated_plugins.cmake,770,24,count
+mobile-app/linux/runner/CMakeLists.txt,974,26,count
+mobile-app/linux/runner/main.cc,180,6,count
+mobile-app/linux/runner/my_application.cc,5358,144,count
+mobile-app/linux/runner/my_application.h,388,18,count
+mobile-app/macos/.gitignore,89,7,count
+mobile-app/macos/Flutter/Flutter-Debug.xcconfig,48,1,count
+mobile-app/macos/Flutter/Flutter-Release.xcconfig,48,1,count
+mobile-app/macos/Flutter/GeneratedPluginRegistrant.swift,409,14,count
+mobile-app/macos/Runner.xcodeproj/project.pbxproj,26430,705,count
+mobile-app/macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist,238,8,count
+mobile-app/macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme,3711,99,count
+mobile-app/macos/Runner.xcworkspace/contents.xcworkspacedata,152,7,count
+mobile-app/macos/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist,238,8,count
+mobile-app/macos/Runner/AppDelegate.swift,311,13,count
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json,1291,68,JSON parse
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png,102994,,binary
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png,5680,,binary
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png,520,,binary
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png,14142,,binary
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png,1066,,binary
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png,36406,,binary
+mobile-app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png,2218,,binary
+mobile-app/macos/Runner/Base.lproj/MainMenu.xib,23729,343,count
+mobile-app/macos/Runner/Configs/AppInfo.xcconfig,618,14,count
+mobile-app/macos/Runner/Configs/Debug.xcconfig,77,2,count
+mobile-app/macos/Runner/Configs/Release.xcconfig,79,2,count
+mobile-app/macos/Runner/Configs/Warnings.xcconfig,580,13,count
+mobile-app/macos/Runner/DebugProfile.entitlements,348,12,count
+mobile-app/macos/Runner/Info.plist,1060,32,count
+mobile-app/macos/Runner/MainFlutterWindow.swift,388,15,count
+mobile-app/macos/Runner/Release.entitlements,240,8,count
+mobile-app/macos/RunnerTests/RunnerTests.swift,290,12,count
+mobile-app/pubspec.lock,11348,386,count
+mobile-app/pubspec.yaml,475,22,count
+mobile-app/test/api_client_test.dart,9394,301,count
+mobile-app/test/billing_test.dart,2703,82,count
+mobile-app/test/login_widget_test.dart,1549,44,count
+mobile-app/web/favicon.png,917,,binary
+mobile-app/web/icons/Icon-192.png,5292,,binary
+mobile-app/web/icons/Icon-512.png,8252,,binary
+mobile-app/web/icons/Icon-maskable-192.png,5594,,binary
+mobile-app/web/icons/Icon-maskable-512.png,20998,,binary
+mobile-app/web/index.html,1224,38,count
+mobile-app/web/manifest.json,922,35,JSON parse
+mobile-app/windows/.gitignore,291,17,count
+mobile-app/windows/CMakeLists.txt,4162,108,count
+mobile-app/windows/flutter/CMakeLists.txt,3742,109,count
+mobile-app/windows/flutter/generated_plugin_registrant.cc,381,14,count
+mobile-app/windows/flutter/generated_plugin_registrant.h,302,15,count
+mobile-app/windows/flutter/generated_plugins.cmake,776,24,count
+mobile-app/windows/runner/CMakeLists.txt,1796,40,count
+mobile-app/windows/runner/Runner.rc,3055,121,count
+mobile-app/windows/runner/flutter_window.cpp,2122,71,count
+mobile-app/windows/runner/flutter_window.h,928,33,count
+mobile-app/windows/runner/main.cpp,1266,43,count
+mobile-app/windows/runner/resource.h,432,16,count
+mobile-app/windows/runner/resources/app_icon.ico,33772,,binary
+mobile-app/windows/runner/runner.exe.manifest,602,14,count
+mobile-app/windows/runner/utils.cpp,1797,65,count
+mobile-app/windows/runner/utils.h,672,19,count
+mobile-app/windows/runner/win32_window.cpp,8534,288,count
+mobile-app/windows/runner/win32_window.h,3522,102,count
+offline-pc-app/README.md,3018,64,count
+offline-pc-app/labpro-agent/.env.example,902,32,count
+offline-pc-app/labpro-agent/README.md,594,20,count
+offline-pc-app/labpro-agent/package-lock.json,191307,5344,JSON parse
+offline-pc-app/labpro-agent/package.json,1553,50,JSON parse
+offline-pc-app/labpro-agent/src/agent-server.js,7781,205,JS parse
+offline-pc-app/labpro-agent/src/main.js,3622,100,JS parse
+offline-pc-app/labpro-agent/src/preload.js,224,6,JS parse
+offline-pc-app/labpro-agent/src/renderer/index.html,2807,62,count
+offline-pc-app/manifest.json,550,17,JSON parse
+offline-pc-app/offline/.env.example,483,15,count
+offline-pc-app/offline/README.md,2836,66,count
+offline-pc-app/offline/package-lock.json,5633,160,JSON parse
+offline-pc-app/offline/package.json,275,1,JSON parse
+offline-pc-app/offline/setup-local-db.sh,908,20,count
+offline-pc-app/offline/start-offline.sh,2335,46,count
+offline-pc-app/offline/sync-now.sh,358,10,count
+offline-pc-app/offline/sync.js,18281,351,JS parse
+offline-pc-app/printing-agent/.env.example,848,20,count
+offline-pc-app/printing-agent/README.md,3088,59,count
+offline-pc-app/printing-agent/package-lock.json,54586,1521,JSON parse
+offline-pc-app/printing-agent/package.json,712,1,JSON parse
+offline-pc-app/printing-agent/scripts/start.js,490,17,JS parse
+offline-pc-app/printing-agent/src/barcode.js,1823,42,JS parse
+offline-pc-app/printing-agent/src/config.js,1148,27,JS parse
+offline-pc-app/printing-agent/src/jobs.js,1320,50,JS parse
+offline-pc-app/printing-agent/src/main.js,5416,143,JS parse
+offline-pc-app/printing-agent/src/preload.js,475,10,JS parse
+offline-pc-app/printing-agent/src/printers.js,3993,90,JS parse
+offline-pc-app/printing-agent/src/renderer/index.html,3409,71,count
+offline-pc-app/printing-agent/src/renderer/tray.png,104,,binary
+offline-pc-app/printing-agent/src/server.js,10469,208,JS parse
+offline-pc-app/shared/update-check.js,6100,124,JS parse
+offline-pc-app/whatsapp-agent/.env.example,1630,35,count
+offline-pc-app/whatsapp-agent/README.md,3975,76,count
+offline-pc-app/whatsapp-agent/package-lock.json,270777,7535,JSON parse
+offline-pc-app/whatsapp-agent/package.json,1259,51,JSON parse
+offline-pc-app/whatsapp-agent/scripts/start.js,490,17,JS parse
+offline-pc-app/whatsapp-agent/src/config.js,1844,38,JS parse
+offline-pc-app/whatsapp-agent/src/main.js,7626,191,JS parse
+offline-pc-app/whatsapp-agent/src/preload.js,517,10,JS parse
+offline-pc-app/whatsapp-agent/src/providers/business.js,5572,147,JS parse
+offline-pc-app/whatsapp-agent/src/providers/index.js,558,13,JS parse
+offline-pc-app/whatsapp-agent/src/providers/whatsapp-web.js,4778,126,JS parse
+offline-pc-app/whatsapp-agent/src/renderer/index.html,4328,96,count
+offline-pc-app/whatsapp-agent/src/renderer/tray.png,104,,binary
+offline-pc-app/whatsapp-agent/src/server.js,9489,221,JS parse
+offline-pc-app/whatsapp-agent/src/templates.js,2555,62,JS parse
+scripts/reset-db.sh,3019,65,count
+scripts/sync-r2-bucket.ps1,1012,15,count
+web/backend/.env.example,1115,32,count
+web/backend/migrations/001_schema.sql,19203,406,count
+web/backend/migrations/002_phase1.sql,2938,50,count
+web/backend/migrations/003_phase3.sql,2759,38,count
+web/backend/migrations/004_phase4.sql,1998,42,count
+web/backend/migrations/005_phase5.sql,7376,145,count
+web/backend/migrations/006_phase6.sql,727,10,count
+web/backend/migrations/007_indexes.sql,507,7,count
+web/backend/migrations/008_fix_history_fk.sql,160,2,count
+web/backend/migrations/009_case_specimen.sql,193,3,count
+web/backend/migrations/010_remove_demo_seed.sql,369,7,count
+web/backend/migrations/011_printable_range.sql,330,4,count
+web/backend/package-lock.json,63237,1726,JSON parse
+web/backend/package.json,662,1,JSON parse
+web/backend/scripts/migrate.js,1466,33,JS parse
+web/backend/scripts/seed.js,174902,1430,JS parse
+web/backend/scripts/verified_catalog_data.js,589613,23448,JS parse
+web/backend/src/config.js,2431,57,JS parse
+web/backend/src/db.js,544,21,JS parse
+web/backend/src/lib/formulas.js,5279,128,JS parse
+web/backend/src/middleware/auth.js,3509,85,JS parse
+web/backend/src/middleware/errorHandler.js,2241,64,JS parse
+web/backend/src/outbox.js,2080,67,JS parse
+web/backend/src/routes/admin.js,76290,1514,JS parse
+web/backend/src/routes/agent-updates.js,3211,104,JS parse
+web/backend/src/routes/auth.js,5514,153,JS parse
+web/backend/src/routes/clinical.js,59215,1084,JS parse
+web/backend/src/routes/dashboard.js,4353,110,JS parse
+web/backend/src/routes/phase5.js,97291,1756,JS parse
+web/backend/src/routes/reports.js,57060,1113,JS parse
+web/backend/src/routes/sync.js,28838,477,JS parse
+web/backend/src/server.js,3545,99,JS parse
+web/backend/src/uploads/signatures/sig-1-5-1795939004736.png,70,,binary
+web/backend/src/uploads/signatures/sig-1-5-1795939018387.png,70,,binary
+web/backend/uploads/signatures/sig-1-5-1795939004736.png,70,,binary
+web/backend/uploads/signatures/sig-1-5-1795939018387.png,70,,binary
+web/frontend/.env.example,140,3,count
+web/frontend/index.html,575,16,count
+web/frontend/package-lock.json,60061,1789,JSON parse
+web/frontend/package.json,507,1,JSON parse
+web/frontend/public/favicon.ico,1150,,binary
+web/frontend/public/login-lab.webp,42302,,binary
+web/frontend/public/logo.png,227656,,binary
+web/frontend/public/manifest.webmanifest,415,20,count
+web/frontend/public/sw.js,2140,63,JS parse
+web/frontend/src/App.tsx,7993,135,count
+web/frontend/src/api.ts,13781,381,count
+web/frontend/src/auth.tsx,2531,83,count
+web/frontend/src/clinical.tsx,10131,200,count
+web/frontend/src/components/AgentActions.tsx,4018,89,count
+web/frontend/src/components/CaseFilters.tsx,7197,169,count
+web/frontend/src/components/DateTimePicker.tsx,15921,404,count
+web/frontend/src/components/ErrorBanner.tsx,7032,192,count
+web/frontend/src/components/Layout.tsx,21317,440,count
+web/frontend/src/components/PayDuesModal.tsx,3331,75,count
+web/frontend/src/components/QuickSearchModal.tsx,11658,291,count
+web/frontend/src/components/RefundModal.tsx,5447,120,count
+web/frontend/src/components/ReportPreviewModal.tsx,5016,94,count
+web/frontend/src/components/ReportSheet.tsx,7511,197,count
+web/frontend/src/components/ResultEntryModal.tsx,22045,488,count
+web/frontend/src/components/RichTextEditor.tsx,2470,60,count
+web/frontend/src/components/SearchableSelect.tsx,4649,143,count
+web/frontend/src/components/SlipPreviewModal.tsx,11366,277,count
+web/frontend/src/components/SummaryModal.tsx,3012,77,count
+web/frontend/src/components/TestPanelModal.tsx,6794,188,count
+web/frontend/src/components/WhatsAppInstallModal.tsx,1334,28,count
+web/frontend/src/display.ts,4037,122,count
+web/frontend/src/index.css,121406,6371,count
+web/frontend/src/main.tsx,711,24,count
+web/frontend/src/pages/AccountReports.tsx,25385,628,count
+web/frontend/src/pages/Backup.tsx,5392,127,count
+web/frontend/src/pages/Booking.tsx,52961,1034,count
+web/frontend/src/pages/ChangePassword.tsx,2969,73,count
+web/frontend/src/pages/CollectionPoints.tsx,6223,131,count
+web/frontend/src/pages/ComponentsGallery.tsx,2025,44,count
+web/frontend/src/pages/Consultants.tsx,16217,403,count
+web/frontend/src/pages/Critical.tsx,20136,489,count
+web/frontend/src/pages/Dashboard.tsx,17952,350,count
+web/frontend/src/pages/DeleteLabData.tsx,5224,114,count
+web/frontend/src/pages/Expenses.tsx,44449,1140,count
+web/frontend/src/pages/Forbidden.tsx,543,14,count
+web/frontend/src/pages/Formulas.tsx,11017,220,count
+web/frontend/src/pages/Inventory.tsx,49502,1234,count
+web/frontend/src/pages/LIS.tsx,17340,374,count
+web/frontend/src/pages/LabSetting.tsx,24838,464,count
+web/frontend/src/pages/Login.tsx,14113,302,count
+web/frontend/src/pages/NotificationSettings.tsx,10676,203,count
+web/frontend/src/pages/Operators.tsx,9287,221,count
+web/frontend/src/pages/OutsourceLabs.tsx,4640,111,count
+web/frontend/src/pages/PanelAuthorization.tsx,9158,205,count
+web/frontend/src/pages/Panels.tsx,7880,172,count
+web/frontend/src/pages/PatientReport.tsx,10566,259,count
+web/frontend/src/pages/Phlebotomy.tsx,11585,315,count
+web/frontend/src/pages/Reports.tsx,30552,753,count
+web/frontend/src/pages/Results.tsx,16667,395,count
+web/frontend/src/pages/Search.tsx,21698,492,count
+web/frontend/src/pages/SignaturePage.tsx,5643,131,count
+web/frontend/src/pages/Subscription.tsx,1773,41,count
+web/frontend/src/pages/Support.tsx,11134,246,count
+web/frontend/src/pages/TestPackages.tsx,9134,200,count
+web/frontend/src/pages/TestPrices.tsx,6082,146,count
+web/frontend/src/pages/TestSequence.tsx,4143,100,count
+web/frontend/src/pages/TestSetting.tsx,23223,426,count
+web/frontend/src/pages/Verify.tsx,16336,398,count
+web/frontend/src/pages/WorkList.tsx,29271,702,count
+web/frontend/src/pages/admin-common.tsx,2832,81,count
+web/frontend/src/sw-register.ts,945,27,count
+web/frontend/src/vite-env.d.ts,38,1,count
+web/frontend/tsconfig.json,249,1,JSON parse
+web/frontend/vercel.json,96,8,JSON parse
+web/frontend/vite.config.ts,189,8,count

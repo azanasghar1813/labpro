@@ -29,7 +29,7 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, SocketException, HttpException;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -87,7 +87,9 @@ class ApiClient {
   Future<void> _writeStorage(String key, String? value) async {
     if (_skipSecureStorage) return;
     try {
-      await _storage.write(key: key, value: value).timeout(const Duration(seconds: 5));
+      await _storage
+          .write(key: key, value: value)
+          .timeout(const Duration(seconds: 5));
     } catch (_) {}
   }
 
@@ -192,65 +194,94 @@ class ApiClient {
           .get(Uri.parse('$base$path'), headers: _headers())
           .timeout(const Duration(seconds: 20));
     } on SocketException {
-      throw ApiException(0,
-          'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',);
+      throw ApiException(
+        0,
+        'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',
+      );
     } on HttpException {
       throw ApiException(0, 'Cannot reach the server at $_baseUrl.');
     } on TimeoutException {
-      throw ApiException(0, 'Request timed out. Please check your connection and try again.');
+      throw ApiException(
+        0,
+        'Request timed out. Please check your connection and try again.',
+      );
     } on http.ClientException {
       throw ApiException(0, 'Network error while contacting $_baseUrl.');
     }
     if (res.statusCode == 401) {
       await logout();
       throw ApiException(
-          401, 'Your session has expired. Please sign in again.',);
+        401,
+        'Your session has expired. Please sign in again.',
+      );
     }
     if (res.statusCode == 403) {
-      throw ApiException(403,
-          'You do not have permission to do that. Sign in with an account that has the required permission.',);
+      throw ApiException(
+        403,
+        'You do not have permission to do that. Sign in with an account that has the required permission.',
+      );
     }
     if (res.statusCode != 200) _throwFor(res);
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw ApiException(res.statusCode, 'Unexpected response format from server.');
+      throw ApiException(
+        res.statusCode,
+        'Unexpected response format from server.',
+      );
     }
   }
 
   Future<Map<String, dynamic>> _postJson(
-      String path, Map<String, dynamic> body,) async {
+    String path,
+    Map<String, dynamic> body,
+  ) async {
     final base = await _dataBase();
     late http.Response res;
     try {
       res = await _http
-          .post(Uri.parse('$base$path'),
-              headers: _headers(), body: jsonEncode(body),)
+          .post(
+            Uri.parse('$base$path'),
+            headers: _headers(),
+            body: jsonEncode(body),
+          )
           .timeout(const Duration(seconds: 20));
     } on SocketException {
-      throw ApiException(0,
-          'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',);
+      throw ApiException(
+        0,
+        'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',
+      );
     } on HttpException {
       throw ApiException(0, 'Cannot reach the server at $_baseUrl.');
     } on TimeoutException {
-      throw ApiException(0, 'Request timed out. Please check your connection and try again.');
+      throw ApiException(
+        0,
+        'Request timed out. Please check your connection and try again.',
+      );
     } on http.ClientException {
       throw ApiException(0, 'Network error while contacting $_baseUrl.');
     }
     if (res.statusCode == 401) {
       await logout();
       throw ApiException(
-          401, 'Your session has expired. Please sign in again.',);
+        401,
+        'Your session has expired. Please sign in again.',
+      );
     }
     if (res.statusCode == 403) {
-      throw ApiException(403,
-          'You do not have permission to do that. Sign in with an account that has the required permission.',);
+      throw ApiException(
+        403,
+        'You do not have permission to do that. Sign in with an account that has the required permission.',
+      );
     }
     if (res.statusCode != 200 && res.statusCode != 201) _throwFor(res);
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
-      throw ApiException(res.statusCode, 'Unexpected response format from server.');
+      throw ApiException(
+        res.statusCode,
+        'Unexpected response format from server.',
+      );
     }
   }
 
@@ -280,12 +311,17 @@ class ApiClient {
           )
           .timeout(const Duration(seconds: 20));
     } on SocketException {
-      throw ApiException(0,
-          'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',);
+      throw ApiException(
+        0,
+        'Cannot reach the server at $_baseUrl. Check the connection and that the backend is running.',
+      );
     } on HttpException {
       throw ApiException(0, 'Cannot reach the server at $_baseUrl.');
     } on TimeoutException {
-      throw ApiException(0, 'Login request timed out. Please check your connection.');
+      throw ApiException(
+        0,
+        'Login request timed out. Please check your connection.',
+      );
     } on http.ClientException {
       throw ApiException(0, 'Network error while contacting $_baseUrl.');
     }
@@ -298,7 +334,10 @@ class ApiClient {
       await _writeStorage(_userKey, jsonEncode(body['user']));
       return _user!;
     } catch (_) {
-      throw ApiException(res.statusCode, 'Unexpected login response from server.');
+      throw ApiException(
+        res.statusCode,
+        'Unexpected login response from server.',
+      );
     }
   }
 
@@ -338,11 +377,13 @@ class ApiClient {
   Future<List<QuickSearchResult>> quickSearch(String query) async {
     if (query.trim().length < 2) return [];
     final json = await _getJson(
-        'search/quick?q=${Uri.encodeQueryComponent(query.trim())}',);
+      'search/quick?q=${Uri.encodeQueryComponent(query.trim())}',
+    );
     final list = (json['results'] as List? ?? []);
     return list
-        .map((e) =>
-            QuickSearchResult.fromJson((e as Map).cast<String, dynamic>()),)
+        .map(
+          (e) => QuickSearchResult.fromJson((e as Map).cast<String, dynamic>()),
+        )
         .toList();
   }
 
@@ -398,7 +439,8 @@ class ApiClient {
 
   Future<List<CatalogTest>> searchTests(String query) async {
     final json = await _getJson(
-        'tests/search?q=${Uri.encodeQueryComponent(query.trim())}',);
+      'tests/search?q=${Uri.encodeQueryComponent(query.trim())}',
+    );
     final list = (json['tests'] as List? ?? []);
     return list
         .map((e) => CatalogTest.fromJson((e as Map).cast<String, dynamic>()))
@@ -410,7 +452,8 @@ class ApiClient {
   Future<({List<CatalogTest> tests, List<CatalogPackage> packages})>
       searchTestsAndPackages(String query) async {
     final json = await _getJson(
-        'tests/search?q=${Uri.encodeQueryComponent(query.trim())}',);
+      'tests/search?q=${Uri.encodeQueryComponent(query.trim())}',
+    );
     final tests = (json['tests'] as List? ?? [])
         .map((e) => CatalogTest.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
@@ -418,6 +461,13 @@ class ApiClient {
         .map((e) => CatalogPackage.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
     return (tests: tests, packages: packages);
+  }
+
+  Future<List<Map<String, dynamic>>> findPatients(String phone) async {
+    final data = await _getJson(
+      'patients/lookup?phone=${Uri.encodeQueryComponent(phone)}',
+    );
+    return (data['patients'] as List).cast<Map<String, dynamic>>();
   }
 
   Future<Lookups> lookups() async {

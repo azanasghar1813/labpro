@@ -85,9 +85,11 @@ export default function Verify() {
   }, [filters]);
 
   async function verifyCase(c: CaseRow) {
+    if (!expanded.has(c.case_id)) { toggle(c.case_id); return; }
+    if (!window.confirm(`Release reviewed results for ${c.full_name} / ${c.case_id}? Results will be locked.`)) return;
     setError(''); setToast(''); setVerifying(c.id);
     try {
-      await api.post<{ message: string }>(`/cases/${c.id}/verify`, {});
+      await api.post<{ message: string }>(`/cases/${c.id}/verify`, {revision:c.result_revision});
       setToast(`Case ${c.case_id} verified — status is now READY.`);
       await load(filters);
     } catch (err) {
@@ -295,7 +297,7 @@ export default function Verify() {
                                 disabled={verifying === c.id}
                                 onClick={() => void verifyCase(c)}
                               >
-                                {verifying === c.id ? 'Verifying…' : 'Verify'}
+                                {verifying === c.id ? 'Releasing...' : expanded.has(c.case_id) ? 'Verify and release' : 'Review'}
                               </button>
                             </span>
                           </td>
@@ -311,8 +313,8 @@ export default function Verify() {
                                   <tr key={t.id}>
                                     <td>{t.test_name}</td>
                                     <td>{t.pattern}</td>
-                                    <td>{t.result_value ?? '—'}</td>
-                                    <td className={t.flag ? 'flag-out' : ''}>{t.flag || 'NORMAL'}</td>
+                                    <td>{t.parameters?.length ? t.parameters.map(p=><div key={p.name} className={p.flag ? 'flag-out' : ''}>{p.name} <strong>{p.result_value} {p.units}</strong> {p.flag} {p.comments}</div>) : t.result_value}</td>
+                                    <td className={t.flag ? 'flag-out' : ''}>{t.parameters?.length ? t.parameters.filter(p=>p.flag).length+' flagged' : t.flag || 'NORMAL'}</td>
                                     <td>{t.status}</td>
                                   </tr>
                                 ))}

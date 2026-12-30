@@ -31,3 +31,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.iml
+
+# Secondary Windows packaging output
+dist-release/
